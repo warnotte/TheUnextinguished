@@ -65,7 +65,10 @@ towards the edges, the corners go dark. A browser lets a shader read the picture
 disk only if its pictures did not come as files: so the page carries them in a script too
 (`dist/pictures.js`, written by the build), and the tube is the same by a double click as on a site. Where
 there is no shader at all, the page lays the scan lines, the phosphors and the dark corners over the
-picture itself, without the bulge.
+picture itself, without the bulge. SCREEN can also be that of an old machine, drawn by the same shader: AMSTRAD CPC
+(its twenty-seven colours), COMMODORE 64 (its sixteen), each on its tube, or GAME BOY (four greens on a flat
+glass, a fine line between its pixels). A pixel of the machine is two of the game each way; what its colours
+cannot say is dithered, and a figure is made to stand out from the light it stands in.
 Up and down choose a line, left and right change it
 (held, they go on), Escape (or O, or B, Y or Select on the gamepad) closes them. They are kept in the
 browser.

@@ -8,12 +8,16 @@ import type { Store } from './records';
 
 export type Blood = 'red' | 'ash';
 export type Difficulty = 'normal' | 'easy';
-export interface Options { music: number; sounds: number; blood: Blood; difficulty: Difficulty; hints: boolean; crt: boolean }
+/** The screen: sharp; as an old tube showed it; or with the colours and the pixels of an old machine. */
+export const SCREENS = ['sharp', 'tube', 'amstrad', 'c64', 'gameboy'] as const;
+export type Screen = (typeof SCREENS)[number];
+export const SCREEN_NAMES: Readonly<Record<Screen, string>> = { sharp: 'SHARP', tube: 'OLD TUBE', amstrad: 'AMSTRAD CPC', c64: 'COMMODORE 64', gameboy: 'GAME BOY' };
+export interface Options { music: number; sounds: number; blood: Blood; difficulty: Difficulty; hints: boolean; screen: Screen }
 
 /** The top of the music and the sounds; the middle level, 7, is the mix the game was made with. */
 export const LEVELS = 10;
 const MIDDLE = 7;
-export const DEFAULT_OPTIONS: Readonly<Options> = Object.freeze({ music: MIDDLE, sounds: MIDDLE, blood: 'red', difficulty: 'normal', hints: true, crt: false });
+export const DEFAULT_OPTIONS: Readonly<Options> = Object.freeze({ music: MIDDLE, sounds: MIDDLE, blood: 'red', difficulty: 'normal', hints: true, screen: 'sharp' });
 
 const KEY = 'unextinguished.options';
 
@@ -30,19 +34,20 @@ export function loadOptions(store: Store): Options {
     blood: o.blood === 'ash' || o.blood === 'red' ? o.blood : DEFAULT_OPTIONS.blood,
     difficulty: o.difficulty === 'easy' || o.difficulty === 'normal' ? o.difficulty : DEFAULT_OPTIONS.difficulty,
     hints: typeof o.hints === 'boolean' ? o.hints : DEFAULT_OPTIONS.hints,
-    crt: typeof o.crt === 'boolean' ? o.crt : DEFAULT_OPTIONS.crt,
+    // An earlier game kept only whether the screen was an old tube: a yes or a no.
+    screen: SCREENS.includes(o.screen as Screen) ? (o.screen as Screen) : o.crt === true ? 'tube' : DEFAULT_OPTIONS.screen,
   };
 }
 
 export function saveOptions(store: Store, o: Options): void {
-  store.set(KEY, JSON.stringify({ music: o.music, sounds: o.sounds, blood: o.blood, difficulty: o.difficulty, hints: o.hints, crt: o.crt }));
+  store.set(KEY, JSON.stringify({ music: o.music, sounds: o.sounds, blood: o.blood, difficulty: o.difficulty, hints: o.hints, screen: o.screen }));
 }
 
 /** What a level makes of the loudness the game was made with: 1 at the middle, nothing at 0. */
 export function levelGain(level: number): number { return (level / MIDDLE) ** 2; }
 
 export const OPTION_LINES = ['MUSIC', 'SOUNDS', 'BLOOD', 'DIFFICULTY', 'HINTS', 'SCREEN', 'BACK'] as const;
-export type Changed = 'music' | 'sounds' | 'blood' | 'difficulty' | 'hints' | 'crt' | null;
+export type Changed = 'music' | 'sounds' | 'blood' | 'difficulty' | 'hints' | 'screen' | null;
 
 /** The options screen: a line chosen, the options as they are being set, whether it is closed. */
 export class OptionsMenu {
@@ -83,8 +88,8 @@ export class OptionsMenu {
       o.hints = !o.hints;
       this.changed = 'hints';
     } else if (what === 'SCREEN') {
-      o.crt = !o.crt;
-      this.changed = 'crt';
+      o.screen = SCREENS[(SCREENS.indexOf(o.screen) + by + SCREENS.length) % SCREENS.length];
+      this.changed = 'screen';
     }
   }
 }

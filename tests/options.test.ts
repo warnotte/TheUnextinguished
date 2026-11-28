@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PadPresses } from '../src/input';
-import { DEFAULT_OPTIONS, feedOptions, levelGain, loadOptions, OptionsMenu, saveOptions } from '../src/options';
+import { DEFAULT_OPTIONS, feedOptions, levelGain, loadOptions, OPTION_LINES, OptionsMenu, saveOptions, SCREEN_NAMES, SCREENS } from '../src/options';
 import type { Store } from '../src/records';
 import { OPTIONS_HINT } from '../src/render/title';
 
@@ -14,13 +14,13 @@ const NO_PAD: PadPresses = { up: false, down: false, left: false, right: false, 
 describe('the options, kept in the browser', () => {
   it('are the defaults in an empty store', () => {
     expect(loadOptions(store())).toEqual(DEFAULT_OPTIONS);
-    expect(DEFAULT_OPTIONS).toEqual({ music: 7, sounds: 7, blood: 'red', difficulty: 'normal', hints: true, crt: false });
+    expect(DEFAULT_OPTIONS).toEqual({ music: 7, sounds: 7, blood: 'red', difficulty: 'normal', hints: true, screen: 'sharp' });
   });
 
   it('come back as they were saved', () => {
     const s = store();
-    saveOptions(s, { music: 3, sounds: 10, blood: 'ash', difficulty: 'easy', hints: false, crt: true });
-    expect(loadOptions(s)).toEqual({ music: 3, sounds: 10, blood: 'ash', difficulty: 'easy', hints: false, crt: true });
+    saveOptions(s, { music: 3, sounds: 10, blood: 'ash', difficulty: 'easy', hints: false, screen: 'c64' });
+    expect(loadOptions(s)).toEqual({ music: 3, sounds: 10, blood: 'ash', difficulty: 'easy', hints: false, screen: 'c64' });
   });
 
   it('fall back to the defaults, value by value, when what was kept cannot be read', () => {
@@ -56,7 +56,7 @@ describe('the options screen', () => {
   });
 
   it('turns the levels up and down, within 0 and 10, and says what changed', () => {
-    const m = new OptionsMenu({ music: 10, sounds: 7, blood: 'red', difficulty: 'normal', hints: true, crt: false });
+    const m = new OptionsMenu({ music: 10, sounds: 7, blood: 'red', difficulty: 'normal', hints: true, screen: 'sharp' });
     m.right();
     expect(m.options.music).toBe(10);
     expect(m.changed).toBeNull();
@@ -101,10 +101,10 @@ describe('the options screen', () => {
     const m = menu();
     for (let i = 0; i < 5; i++) m.down();
     m.right();
-    expect(m.options.crt).toBe(true);
-    expect(m.changed).toBe('crt');
+    expect(m.options.screen).toBe('tube');
+    expect(m.changed).toBe('screen');
     m.left();
-    expect(m.options.crt).toBe(false);
+    expect(m.options.screen).toBe('sharp');
   });
 
   it('closes on BACK, or from any line', () => {
@@ -150,5 +150,30 @@ describe('the hint under the options', () => {
   it('names a key that closes them in full screen too: there the browser takes Escape for itself', () => {
     expect(OPTIONS_HINT).not.toMatch(/ESC/);
     expect(OPTIONS_HINT.endsWith('O BACK')).toBe(true);
+  });
+});
+
+describe('the screen', () => {
+  const store = (kept: Record<string, string> = {}) => ({ get: (k: string) => kept[k] ?? null, set: (k: string, v: string) => { kept[k] = v; } });
+  it('is one of five: sharp, the old tube, and the screens of three old machines', () => {
+    expect(SCREENS).toEqual(['sharp', 'tube', 'amstrad', 'c64', 'gameboy']);
+    for (const screen of SCREENS) expect(SCREEN_NAMES[screen].length).toBeGreaterThan(2);
+  });
+
+  it('turns through them and round again, both ways', () => {
+    const m = new OptionsMenu({ ...DEFAULT_OPTIONS });
+    m.line = OPTION_LINES.indexOf('SCREEN');
+    const seen: string[] = [];
+    for (let i = 0; i < 5; i++) { m.right(); seen.push(m.options.screen); }
+    expect(seen).toEqual(['tube', 'amstrad', 'c64', 'gameboy', 'sharp']);
+    m.left();
+    expect(m.options.screen).toBe('gameboy');
+  });
+
+  it('understands what an earlier game kept of the old tube: a yes or a no', () => {
+    expect(loadOptions(store({ 'unextinguished.options': '{"crt":true}' })).screen).toBe('tube');
+    expect(loadOptions(store({ 'unextinguished.options': '{"crt":false}' })).screen).toBe('sharp');
+    expect(loadOptions(store({ 'unextinguished.options': '{"screen":"amstrad","crt":false}' })).screen).toBe('amstrad');
+    expect(loadOptions(store({ 'unextinguished.options': '{"screen":"a toaster"}' })).screen).toBe('sharp');
   });
 });

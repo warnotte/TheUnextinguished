@@ -73,9 +73,17 @@ await page.waitForTimeout(300);
 const tube = await game(() => { const w = document.getElementById('wrap'), gl = document.getElementById('glass'), c = document.getElementById('screen'); return { tube: w.classList.contains('tube'), lines: w.classList.contains('crt'), shown: getComputedStyle(gl).display !== 'none', size: [gl.width, gl.height], covers: Math.abs(gl.getBoundingClientRect().width - c.getBoundingClientRect().width) < 1 }; });
 check('opened from the disk, the screen can be an old tube, drawn by the shader on its glass', tube.tube && !tube.lines && tube.shown && tube.covers && tube.size[0] >= 640, JSON.stringify(tube));
 await page.screenshot({ path: 'tests/e2e/out/crt.png' });
+// The screens of the old machines: each drawn on the glass, in its own colours; the choice is kept.
+for (const machine of ['amstrad', 'c64', 'gameboy']) {
+  await keys('KeyO', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowRight', 'KeyO');
+  await page.waitForTimeout(300);
+  const shown = await game(() => ({ screen: __game.settings.screen, glass: document.getElementById('wrap').classList.contains('tube') && getComputedStyle(document.getElementById('glass')).display !== 'none', kept: JSON.parse(localStorage.getItem('unextinguished.options')).screen }));
+  check('the screen can be that of an old machine: ' + machine, shown.screen === machine && shown.glass && shown.kept === machine, JSON.stringify(shown));
+  await page.screenshot({ path: 'tests/e2e/out/screen-' + machine + '.png' });
+}
 await keys('KeyO', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowRight', 'KeyO');
 await page.waitForTimeout(150);
-check('and sharp again', await game(() => !document.getElementById('wrap').classList.contains('crt') && !__game.settings.crt));
+check('and sharp again', await game(() => !document.getElementById('wrap').classList.contains('crt') && !document.getElementById('wrap').classList.contains('tube') && __game.settings.screen === 'sharp'));
 // The title has a tune of its own, which plays as soon as a key allowed sound.
 await page.waitForFunction(() => __game.sound.musicPlaying, null, { timeout: 8000 }).catch(() => {});
 check('the title plays a tune of its own, the overture', await game(() => __game.sound.tuneName === 'overture' && typeof MUSIC.overture === 'string' && __game.sound.musicPlaying), String(await game(() => __game.sound.tuneName)));

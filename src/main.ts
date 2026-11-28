@@ -5,7 +5,7 @@
 import { Sound } from './audio';
 import { addRun, afterWin, creditsLength, endWords, firstLevel, type LevelResult, NO_RUN, openingWords, panAim, REACHED_KEY, reachedFrom, type Run, startWords, testMode, TITLE_TUNE, titleLevel, titlePage, wonWords } from './campaign';
 import { feedName, Initials } from './initials';
-import { feedOptions, loadOptions, type Changed, type Options, OptionsMenu, saveOptions } from './options';
+import { feedOptions, loadOptions, type Changed, type Options, OptionsMenu, saveOptions, type Screen } from './options';
 import { feedPause, PauseMenu } from './pause';
 import { hintFor } from './hints';
 import { HINT_TIME } from './render/hud';
@@ -36,10 +36,13 @@ const glass = document.getElementById('glass') as HTMLCanvasElement | null;
 const tube = glass ? new Tube(glass, canvas) : null;
 const sound = new Sound();
 
-// The screen as an old tube, or sharp: by the shader where the browser allows it, else by the page's own lines.
-function screenAs(old: boolean): void {
-  wrap.classList.toggle('tube', old && !!tube?.ok);
-  wrap.classList.toggle('crt', old && !tube?.ok);
+// The screen: sharp, as an old tube showed it, or as an old machine did. The shader draws all but the first on its
+// glass; where there is no shader, the page lays its own lines for the old tube, and the machines stay sharp.
+function screenAs(screen: Screen): void {
+  const glassed = screen !== 'sharp' && !!tube?.ok;
+  if (glassed) tube!.show(screen);
+  wrap.classList.toggle('tube', glassed);
+  wrap.classList.toggle('crt', screen === 'tube' && !tube?.ok);
 }
 // The fingers on the glass are read as one more gamepad: what a gamepad does, in the game and in its menus, they do.
 let touch: TouchPad | null = null;
@@ -121,7 +124,7 @@ function run(assets: Assets, levels: Level[]): void {
   let demoTurn = 0, demoT = 0, idleT = 0, mind: DemoMind | null = null;
   const ashen = (): boolean => settings.blood === 'ash';
   sound.setLevels(settings.music, settings.sounds);
-  screenAs(settings.crt);
+  screenAs(settings.screen);
   scenery.ash = ashen();
   // The way back: the furthest level reached, kept in the browser; on the title, going on from it is
   // offered first. Not when the page was opened on a level, nor in the trial mode.
@@ -134,7 +137,7 @@ function run(assets: Assets, levels: Level[]): void {
     saveOptions(store, settings);
     if (changed === 'music' && !sound.musicOn) sound.toggleMusic();          // turned up: it is wanted again
     sound.setLevels(settings.music, settings.sounds);
-    screenAs(settings.crt);
+    screenAs(settings.screen);
     for (const st of [stage, scenery, ending]) if (st) st.ash = ashen();
     if (world) { world.mercy = settings.difficulty === 'easy' ? 0.5 : 1; if (world.mercy < 1) { levelEased = true; runEased = true; } }
     if (changed === 'sounds') sound.play('hit');                            // to hear how loud the sounds now are
@@ -294,9 +297,9 @@ function run(assets: Assets, levels: Level[]): void {
 
   // The picture just drawn, on the glass of the old tube; if the browser refuses it, the page's lines take over.
   const glaze = (): void => {
-    if (!settings.crt || !tube?.ok) return;
+    if (settings.screen === 'sharp' || !tube?.ok) return;
     tube.draw();
-    if (!tube.ok) screenAs(true);
+    if (!tube.ok) screenAs(settings.screen);
   };
   const frame = (now: number): void => {
     const elapsed = (now - last) / 1000 || 0;

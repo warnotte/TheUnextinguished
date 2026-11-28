@@ -1,9 +1,11 @@
 "use strict";
 (() => {
   // src/options.ts
+  var SCREENS = ["sharp", "tube", "amstrad", "c64", "gameboy"];
+  var SCREEN_NAMES = { sharp: "SHARP", tube: "OLD TUBE", amstrad: "AMSTRAD CPC", c64: "COMMODORE 64", gameboy: "GAME BOY" };
   var LEVELS = 10;
   var MIDDLE = 7;
-  var DEFAULT_OPTIONS = Object.freeze({ music: MIDDLE, sounds: MIDDLE, blood: "red", difficulty: "normal", hints: true, crt: false });
+  var DEFAULT_OPTIONS = Object.freeze({ music: MIDDLE, sounds: MIDDLE, blood: "red", difficulty: "normal", hints: true, screen: "sharp" });
   var KEY = "unextinguished.options";
   function loadOptions(store) {
     let kept = null;
@@ -20,11 +22,12 @@
       blood: o.blood === "ash" || o.blood === "red" ? o.blood : DEFAULT_OPTIONS.blood,
       difficulty: o.difficulty === "easy" || o.difficulty === "normal" ? o.difficulty : DEFAULT_OPTIONS.difficulty,
       hints: typeof o.hints === "boolean" ? o.hints : DEFAULT_OPTIONS.hints,
-      crt: typeof o.crt === "boolean" ? o.crt : DEFAULT_OPTIONS.crt
+      // An earlier game kept only whether the screen was an old tube: a yes or a no.
+      screen: SCREENS.includes(o.screen) ? o.screen : o.crt === true ? "tube" : DEFAULT_OPTIONS.screen
     };
   }
   function saveOptions(store, o) {
-    store.set(KEY, JSON.stringify({ music: o.music, sounds: o.sounds, blood: o.blood, difficulty: o.difficulty, hints: o.hints, crt: o.crt }));
+    store.set(KEY, JSON.stringify({ music: o.music, sounds: o.sounds, blood: o.blood, difficulty: o.difficulty, hints: o.hints, screen: o.screen }));
   }
   function levelGain(level) {
     return (level / MIDDLE) ** 2;
@@ -80,8 +83,8 @@
         o.hints = !o.hints;
         this.changed = "hints";
       } else if (what === "SCREEN") {
-        o.crt = !o.crt;
-        this.changed = "crt";
+        o.screen = SCREENS[(SCREENS.indexOf(o.screen) + by + SCREENS.length) % SCREENS.length];
+        this.changed = "screen";
       }
     }
   };
@@ -1910,7 +1913,7 @@
       } else if (what === "BLOOD") text(g2, o.blood === "red" ? "RED" : "ASH", vx, y, o.blood === "red" ? "#ff6a5a" : "#b3aeb8");
       else if (what === "DIFFICULTY") text(g2, o.difficulty === "easy" ? "EASY" : "NORMAL", vx, y, o.difficulty === "easy" ? "#8ff0c0" : PALE);
       else if (what === "HINTS") text(g2, o.hints ? "ON" : "OFF", vx, y, o.hints ? PALE : DIM);
-      else if (what === "SCREEN") text(g2, o.crt ? "OLD TUBE" : "SHARP", vx, y, o.crt ? "#9fe0ff" : PALE);
+      else if (what === "SCREEN") text(g2, SCREEN_NAMES[o.screen], vx, y, o.screen === "sharp" ? PALE : "#9fe0ff");
     });
     centered(g2, OPTIONS_HINT, py + ph - 22, DIM);
   }
@@ -8442,7 +8445,36 @@ void main() { v_uv = a_pos * 0.5 + 0.5; gl_Position = vec4(a_pos, 0.0, 1.0); }`;
 precision mediump float;
 uniform sampler2D u_tex;
 uniform vec2 u_src;
+uniform float u_mode;        // 0 the old tube, 1 the Amstrad, 2 the Commodore, 3 the Game Boy
+uniform vec3 u_pal[16];      // the colours of the machine, where it has a list of them
 varying vec2 v_uv;
+// An ordered dither, four by four: what a colour of the machine cannot say is said by two of them, side by side.
+float dither2(vec2 a) { a = floor(a); return fract(a.x / 2.0 + a.y * a.y * 0.75); }
+float dither(vec2 a) { return dither2(0.5 * a) * 0.25 + dither2(a); }
+// The picture as the machine had it: its own pixels (two of the game's each way), its own colours.
+vec3 machine(vec2 uv) {
+  vec2 grid = u_src / 2.0, cell = floor(uv * grid);
+  vec3 c = texture2D(u_tex, (cell + 0.5) / grid).rgb;                // between four pixels of the game: their mean
+  // What stands out from what is round it stands out more: with so few colours, a figure must not melt into the light it stands in.
+  vec3 round = (texture2D(u_tex, (cell + vec2(3.5, 0.5)) / grid).rgb + texture2D(u_tex, (cell + vec2(-2.5, 0.5)) / grid).rgb
+              + texture2D(u_tex, (cell + vec2(0.5, 3.5)) / grid).rgb + texture2D(u_tex, (cell + vec2(0.5, -2.5)) / grid).rgb) * 0.25;
+  c = max(c + (c - round) * 0.9, 0.0);
+  c = pow(c, vec3(0.8)) * 1.06;                                      // the game is dark: lifted a little, or it would all fall to black
+  float d = dither(cell) - 0.5;
+  if (u_mode < 1.5) return floor(clamp(c + d * 0.34, 0.0, 1.0) * 2.0 + 0.5) / 2.0;      // the Amstrad: nought, half or all of each of three
+  if (u_mode < 2.5) {
+    // The Commodore: the nearest of its sixteen.
+    c = clamp(c + d * 0.2, 0.0, 1.0);
+    vec3 best = u_pal[0]; float least = 9.0;
+    for (int i = 0; i < 16; i++) { vec3 e = c - u_pal[i]; float far = dot(e * e, vec3(0.3, 0.59, 0.11)); if (far < least) { least = far; best = u_pal[i]; } }
+    return best;
+  }
+  // The Game Boy: four greens, by how bright the picture is.
+  float shade = floor(clamp((dot(c, vec3(0.3, 0.59, 0.11)) - 0.03) * 1.9 + d * 0.22, 0.0, 1.0) * 3.0 + 0.5);
+  vec3 green = u_pal[0];
+  for (int i = 0; i < 4; i++) if (float(i) == shade) green = u_pal[i];
+  return green;
+}
 // The bulge of the glass: the picture pushed out towards its corners.
 vec2 bulge(vec2 uv) {
   uv = uv * 2.0 - 1.0;
@@ -8451,8 +8483,25 @@ vec2 bulge(vec2 uv) {
   return uv * 0.5 + 0.5;
 }
 void main() {
+  if (u_mode > 2.5) {
+    // The Game Boy has no tube: a flat glass, and a fine dark line between its pixels.
+    vec2 f = fract(v_uv * u_src / 2.0);
+    float line = max(step(0.86, f.x), step(0.86, f.y));
+    gl_FragColor = vec4(machine(v_uv) * (1.0 - 0.16 * line), 1.0);
+    return;
+  }
   vec2 uv = bulge(v_uv);
   if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) { gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
+  if (u_mode > 0.5) {
+    // An old machine, on its tube: its picture, a scan line along each of its rows, the corners dark.
+    vec3 m = machine(uv);
+    float row = 0.5 + 0.5 * cos(6.28318 * uv.y * u_src.y / 2.0);
+    m *= 1.0 - 0.2 * (1.0 - row);
+    vec2 w = uv * (1.0 - uv);
+    m *= pow(clamp(w.x * w.y * 18.0, 0.0, 1.0), 0.3);
+    gl_FragColor = vec4(m * 1.12, 1.0);
+    return;
+  }
   // The colours part a little, more towards the edges.
   vec2 part = (uv - 0.5) * 0.0016;
   vec3 col = vec3(texture2D(u_tex, uv + part).r, texture2D(u_tex, uv).g, texture2D(u_tex, uv - part).b);
@@ -8473,6 +8522,9 @@ void main() {
   col *= pow(clamp(v.x * v.y * 18.0, 0.0, 1.0), 0.3);
   gl_FragColor = vec4(col * 1.55, 1.0);
 }`;
+  var C64 = [0, 16777215, 8467256, 7720648, 9321623, 5680205, 3026075, 15593841, 9326633, 5584896, 12872817, 4868682, 8092539, 11141023, 7368171, 11711154];
+  var GAMEBOY = [997391, 3170864, 9153551, 10206223];
+  var MODES = { tube: { mode: 0, colours: [] }, amstrad: { mode: 1, colours: [] }, c64: { mode: 2, colours: C64 }, gameboy: { mode: 3, colours: GAMEBOY } };
   var Tube = class {
     constructor(glass2, source) {
       this.glass = glass2;
@@ -8510,6 +8562,9 @@ void main() {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 1);
       gl.uniform2f(gl.getUniformLocation(program, "u_src"), source.width, source.height);
+      this.mode = gl.getUniformLocation(program, "u_mode");
+      this.pal = gl.getUniformLocation(program, "u_pal");
+      gl.uniform1f(this.mode, 0);
       this.gl = gl;
       this.ok = true;
     }
@@ -8518,6 +8573,21 @@ void main() {
     /** False once the browser has refused it (no WebGL, or a picture it may not read). */
     ok = false;
     gl = null;
+    mode = null;
+    pal = null;
+    /** Which screen the glass shows from now on: 'tube', or an old machine ('amstrad', 'c64', 'gameboy'). */
+    show(screen) {
+      const gl = this.gl, m = MODES[screen];
+      if (!gl || !m) return;
+      gl.uniform1f(this.mode, m.mode);
+      const flat = new Float32Array(48);
+      m.colours.forEach((c, i) => {
+        flat[i * 3] = (c >> 16 & 255) / 255;
+        flat[i * 3 + 1] = (c >> 8 & 255) / 255;
+        flat[i * 3 + 2] = (c & 255) / 255;
+      });
+      gl.uniform3fv(this.pal, flat);
+    }
     /** The size of the glass on the screen, in its own pixels. */
     resize(width, height) {
       if (this.glass.width !== width) this.glass.width = width;
@@ -9225,9 +9295,11 @@ html.touch #touch { display:block; }
   var glass = document.getElementById("glass");
   var tube = glass ? new Tube(glass, canvas) : null;
   var sound = new Sound();
-  function screenAs(old) {
-    wrap.classList.toggle("tube", old && !!tube?.ok);
-    wrap.classList.toggle("crt", old && !tube?.ok);
+  function screenAs(screen) {
+    const glassed = screen !== "sharp" && !!tube?.ok;
+    if (glassed) tube.show(screen);
+    wrap.classList.toggle("tube", glassed);
+    wrap.classList.toggle("crt", screen === "tube" && !tube?.ok);
   }
   var touch = null;
   var input = new Input(window, () => [...navigator.getGamepads ? navigator.getGamepads() : [], touch?.read() ?? null]);
@@ -9305,7 +9377,7 @@ html.touch #touch { display:block; }
     let demoTurn = 0, demoT = 0, idleT = 0, mind = null;
     const ashen = () => settings.blood === "ash";
     sound.setLevels(settings.music, settings.sounds);
-    screenAs(settings.crt);
+    screenAs(settings.screen);
     scenery.ash = ashen();
     let reached = reachedFrom(store.get(REACHED_KEY), levels.length);
     let startAt = 0;
@@ -9315,7 +9387,7 @@ html.touch #touch { display:block; }
       saveOptions(store, settings);
       if (changed === "music" && !sound.musicOn) sound.toggleMusic();
       sound.setLevels(settings.music, settings.sounds);
-      screenAs(settings.crt);
+      screenAs(settings.screen);
       for (const st of [stage, scenery, ending]) if (st) st.ash = ashen();
       if (world) {
         world.mercy = settings.difficulty === "easy" ? 0.5 : 1;
@@ -9566,9 +9638,9 @@ html.touch #touch { display:block; }
       if (trial) text(g, "TEST  N WINS THE LEVEL", 16, VIEW_H - 20, "#ff8a2a");
     };
     const glaze = () => {
-      if (!settings.crt || !tube?.ok) return;
+      if (settings.screen === "sharp" || !tube?.ok) return;
       tube.draw();
-      if (!tube.ok) screenAs(true);
+      if (!tube.ok) screenAs(settings.screen);
     };
     const frame = (now) => {
       const elapsed = (now - last) / 1e3 || 0;

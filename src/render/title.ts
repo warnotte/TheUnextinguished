@@ -4,7 +4,7 @@
 import { VIEW_H, VIEW_W } from './camera';
 import { CREDITS, CREDITS_SPEED, CREDITS_STEP, clockText, creditsLength } from '../campaign';
 import { type Initials, NAME_LENGTH } from '../initials';
-import { LEVELS, OPTION_LINES, type OptionsMenu } from '../options';
+import { LEVELS, OPTION_LINES, type OptionsMenu, SCREEN_NAMES } from '../options';
 import type { Entry } from '../records';
 import { PLACES } from '../records';
 import { drawFlames } from './flames';
@@ -204,7 +204,7 @@ export function drawOptions(g: CanvasRenderingContext2D, t: number, menu: Option
     } else if (what === 'BLOOD') text(g, o.blood === 'red' ? 'RED' : 'ASH', vx, y, o.blood === 'red' ? '#ff6a5a' : '#b3aeb8');
     else if (what === 'DIFFICULTY') text(g, o.difficulty === 'easy' ? 'EASY' : 'NORMAL', vx, y, o.difficulty === 'easy' ? '#8ff0c0' : PALE);
     else if (what === 'HINTS') text(g, o.hints ? 'ON' : 'OFF', vx, y, o.hints ? PALE : DIM);
-    else if (what === 'SCREEN') text(g, o.crt ? 'OLD TUBE' : 'SHARP', vx, y, o.crt ? '#9fe0ff' : PALE);
+    else if (what === 'SCREEN') text(g, SCREEN_NAMES[o.screen], vx, y, o.screen === 'sharp' ? PALE : '#9fe0ff');
   });
   centered(g, OPTIONS_HINT, py + ph - 22, DIM);
 }
