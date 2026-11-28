@@ -156,7 +156,8 @@ await page.waitForTimeout(100);
 check('O in the pause opens the options', await game(() => !!__game.options && __game.paused));
 const heard = await game(() => __game.sound.mixNow.music);
 check('the music is heard at its true level while it is set, not at the hush of the pause', heard === null || Math.abs(heard - 0.12) < 1e-3, String(heard));
-await keys('Space', 'ArrowDown', 'ArrowDown', 'ArrowRight', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'Space');
+// The blood turned to ash on its line; then down past the last line (the list stops there, on BACK) and jump.
+await keys('Space', 'ArrowDown', 'ArrowDown', 'ArrowRight', ...Array(9).fill('ArrowDown'), 'Space');
 await page.waitForTimeout(200);
 const after = await game(() => ({ clock: __game.world.clock, y: __game.world.hero.y, paused: __game.paused, options: !!__game.options, ash: __game.stage.ash }));
 check('back in the pause, the music is hushed again', await game(() => { const m = __game.sound.mixNow.music; return m === null || Math.abs(m - 0.036) < 1e-3; }));
@@ -504,6 +505,28 @@ check('on a computer no touch control is shown', await game(() => !document.docu
   await p.screenshot({ path: 'tests/e2e/out/touch-portrait.png' });
   check('nothing went wrong on the phone', faults.length === 0, faults.join(' | '));
   await phone.close();
+}
+
+// The race against one's own shade: a level won keeps its run, pose by pose; played again, the level shows that run
+// beside the hero, pale; a line of the options hides it.
+{
+  const r = await browser.newPage({ viewport: { width: 1280, height: 760 } });
+  await r.goto(pathToFileURL('index.html').href + '?test&level=1');
+  await r.waitForFunction(() => window.__game && __game.world, null, { timeout: 15000 });
+  check('a level never won shows no shade', await r.evaluate(() => __game.stage.rival === null));
+  await r.keyboard.down('ArrowRight'); await r.waitForTimeout(1100); await r.keyboard.up('ArrowRight');
+  await r.keyboard.press('KeyN');
+  await r.waitForTimeout(700);
+  const kept = await r.evaluate(() => Object.keys(localStorage).filter(k => k.includes('shade')));
+  check('a level won keeps its run, in the browser', kept.length === 1 && kept[0].endsWith('salle3'), JSON.stringify(kept));
+  await r.evaluate(() => __game.start(0));
+  await r.waitForTimeout(450);
+  const shade = await r.evaluate(() => { const v = __game.stage.rival; return v && { poses: v.poses.length, went: v.poses[v.poses.length - 1].x - v.poses[0].x }; });
+  check('played again, the level shows the shade of that run, going where the hero went', !!shade && shade.poses > 15 && shade.went > 30, JSON.stringify(shade));
+  await r.locator('#screen').screenshot({ path: 'tests/e2e/out/rival.png' });
+  for (const k of ['KeyO', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowRight', 'KeyO']) { await r.keyboard.press(k); await r.waitForTimeout(95); }
+  check('BEST RUN, in the options, hides it at once', await r.evaluate(() => __game.stage.rival === null && __game.settings.rival === false));
+  await r.close();
 }
 
 // Served by a site, as on the web, the browser lets a shader read the picture: the old tube is then the real

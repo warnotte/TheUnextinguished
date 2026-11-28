@@ -1,8 +1,9 @@
 // The stage: everything that is seen of a world. It keeps what only the eye needs (effects in
 // flight, particles, the camera) and draws a frame, plane by plane, through the camera.
 
+import { type Pose, poseAt, type Run } from '../replay';
 import { BARE, detail, FULL } from './detail';
-import { EFFECTS, effectDuration, KINDS, SHEETS, STRIPS } from '../level/kinds';
+import { EFFECTS, effectDuration, KINDS, SHEETS, STRIPS, MONK_FRAMES } from '../level/kinds';
 import { GHOST, SKULL } from '../sim/creatures';
 import { DEMON, type Demon, SKELETON } from '../sim/demon';
 import { DROWNED } from '../sim/drowned';
@@ -67,6 +68,8 @@ export class Stage {
   private readonly loops: Loop[] = [];
   private readonly blood: Blood;
   private readonly lens = new Lens(VIEW_W, VIEW_H);     // blood thrown at the screen
+  /** The best run of this level, shown again beside the hero; none, or hidden: null. */
+  rival: Run | null = null;
   private readonly grade = new Grade();                 // the glow of what is bright, the dark at the edges
   private readonly stains: HTMLCanvasElement;          // the blood that has landed: it stays for the whole game
   private effects: Playing[] = [];
@@ -394,6 +397,7 @@ export class Stage {
     if (detail.level > BARE) this.lights.haze(g);
 
     g.translate(-cx, -cy);
+    this.drawRival(g);
     this.drawAir(g, t);
     g.setTransform(1, 0, 0, 1, 0, 0);
     if (w.fall) this.drawFall(g, w.fall, cx, cy, t);
@@ -1439,6 +1443,24 @@ export class Stage {
       this.glow(g, m.x, y, 22, 'rgba(255,150,50,0.45)');
       g.drawImage(this.assets.image('orb/' + (1 + Math.floor(t * 8 + phase) % 3)), m.x - 13, y - 13);
     });
+  }
+
+  /** The hero as he is drawn now: the middle of his feet, the picture he wears, the way he faces. For the record of the run. */
+  heroPose(t: number): Pose {
+    const h = this.world.hero;
+    return { x: h.x + h.w / 2, y: h.y + h.h, frame: Math.max(0, (MONK_FRAMES as readonly string[]).indexOf(this.monkFrame(h, t))), left: h.facing < 0 };
+  }
+
+  // The shade of the best run of this level: the hero as he was then, at this moment of the level, pale. It is
+  // drawn after the light, so that it is seen in the dark too, and takes no part in the game.
+  private drawRival(g: CanvasRenderingContext2D): void {
+    if (!this.rival || this.scenery || this.world.state !== 'play') return;
+    const p = poseAt(this.rival, this.world.clock);
+    if (!p) return;
+    g.save();
+    g.globalAlpha = 0.3;
+    this.sprite(g, 'monkflash/' + MONK_FRAMES[p.frame % MONK_FRAMES.length], p.x, p.y, MONK_ANCHOR, p.left);
+    g.restore();
   }
 
   private monkFrame(a: Actor, t: number): string {

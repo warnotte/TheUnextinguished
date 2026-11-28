@@ -14,13 +14,13 @@ const NO_PAD: PadPresses = { up: false, down: false, left: false, right: false, 
 describe('the options, kept in the browser', () => {
   it('are the defaults in an empty store', () => {
     expect(loadOptions(store())).toEqual(DEFAULT_OPTIONS);
-    expect(DEFAULT_OPTIONS).toEqual({ music: 7, sounds: 7, blood: 'red', difficulty: 'normal', hints: true, screen: 'sharp' });
+    expect(DEFAULT_OPTIONS).toEqual({ music: 7, sounds: 7, blood: 'red', difficulty: 'normal', hints: true, screen: 'sharp', rival: true });
   });
 
   it('come back as they were saved', () => {
     const s = store();
-    saveOptions(s, { music: 3, sounds: 10, blood: 'ash', difficulty: 'easy', hints: false, screen: 'c64' });
-    expect(loadOptions(s)).toEqual({ music: 3, sounds: 10, blood: 'ash', difficulty: 'easy', hints: false, screen: 'c64' });
+    saveOptions(s, { music: 3, sounds: 10, blood: 'ash', difficulty: 'easy', hints: false, screen: 'c64', rival: false });
+    expect(loadOptions(s)).toEqual({ music: 3, sounds: 10, blood: 'ash', difficulty: 'easy', hints: false, screen: 'c64', rival: false });
   });
 
   it('fall back to the defaults, value by value, when what was kept cannot be read', () => {
@@ -44,19 +44,20 @@ describe('the level of a sound', () => {
 describe('the options screen', () => {
   const menu = () => new OptionsMenu({ ...DEFAULT_OPTIONS });
 
-  it('moves between its seven lines, and no further', () => {
-    const m = menu();
+  it('moves between its lines, and no further', () => {
+    const m = menu(), last = OPTION_LINES.length - 1;
     expect(m.line).toBe(0);
-    for (let i = 0; i < 6; i++) m.down();
-    expect(m.line).toBe(6);
+    for (let i = 0; i < last; i++) m.down();
+    expect(m.line).toBe(last);
+    expect(OPTION_LINES[last]).toBe('BACK');
     m.down();
-    expect(m.line).toBe(6);
-    for (let i = 0; i < 7; i++) m.up();
+    expect(m.line).toBe(last);
+    for (let i = 0; i <= last; i++) m.up();
     expect(m.line).toBe(0);
   });
 
   it('turns the levels up and down, within 0 and 10, and says what changed', () => {
-    const m = new OptionsMenu({ music: 10, sounds: 7, blood: 'red', difficulty: 'normal', hints: true, screen: 'sharp' });
+    const m = new OptionsMenu({ music: 10, sounds: 7, blood: 'red', difficulty: 'normal', hints: true, screen: 'sharp', rival: true });
     m.right();
     expect(m.options.music).toBe(10);
     expect(m.changed).toBeNull();
@@ -109,7 +110,7 @@ describe('the options screen', () => {
 
   it('closes on BACK, or from any line', () => {
     const m = menu();
-    for (let i = 0; i < 6; i++) m.down();
+    for (let i = 0; i < OPTION_LINES.length - 1; i++) m.down();
     m.confirm();
     expect(m.done).toBe(true);
     const n = menu();
@@ -134,7 +135,7 @@ describe('the options screen', () => {
     feedOptions(e, [], { ...NO_PAD, back: true });
     expect(e.done).toBe(true);
     const f = menu();
-    feedOptions(f, ['ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'Enter'], NO_PAD);
+    feedOptions(f, [...Array(OPTION_LINES.length - 1).fill('ArrowDown'), 'Enter'], NO_PAD);          // down to BACK, the last line
     expect(f.done).toBe(true);
     expect(feedOptions(menu(), [], NO_PAD)).toBeNull();
     const g = menu();
@@ -175,5 +176,19 @@ describe('the screen', () => {
     expect(loadOptions(store({ 'unextinguished.options': '{"crt":false}' })).screen).toBe('sharp');
     expect(loadOptions(store({ 'unextinguished.options': '{"screen":"amstrad","crt":false}' })).screen).toBe('amstrad');
     expect(loadOptions(store({ 'unextinguished.options': '{"screen":"a toaster"}' })).screen).toBe('sharp');
+  });
+});
+
+describe('the best run', () => {
+  it('is shown unless the player hides it, by a line of the options; what he chose is kept', () => {
+    expect(DEFAULT_OPTIONS.rival).toBe(true);
+    const m = new OptionsMenu({ ...DEFAULT_OPTIONS });
+    m.line = OPTION_LINES.indexOf('BEST RUN');
+    m.confirm();
+    expect(m.options.rival).toBe(false);
+    expect(m.changed).toBe('rival');
+    const kept: Record<string, string> = {}, s = { get: (k: string) => kept[k] ?? null, set: (k: string, v: string) => { kept[k] = v; } };
+    saveOptions(s, m.options);
+    expect(loadOptions(s).rival).toBe(false);
   });
 });

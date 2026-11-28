@@ -1,5 +1,6 @@
 // The options: how loud the music and the sounds are, whether blows draw blood or only ash, and the
-// easy mode (both for the younger players). They are kept in the browser, as the board is. All but
+// easy mode (both for the younger players); the hints, the screen, and whether the best run of a level is
+// shown again beside the hero (see src/replay.ts). They are kept in the browser, as the board is. All but
 // the easy mode change only what is seen and heard; in the easy mode the hero takes half of every
 // blow, and no time goes on the board.
 
@@ -12,12 +13,12 @@ export type Difficulty = 'normal' | 'easy';
 export const SCREENS = ['sharp', 'tube', 'amstrad', 'c64', 'gameboy'] as const;
 export type Screen = (typeof SCREENS)[number];
 export const SCREEN_NAMES: Readonly<Record<Screen, string>> = { sharp: 'SHARP', tube: 'OLD TUBE', amstrad: 'AMSTRAD CPC', c64: 'COMMODORE 64', gameboy: 'GAME BOY' };
-export interface Options { music: number; sounds: number; blood: Blood; difficulty: Difficulty; hints: boolean; screen: Screen }
+export interface Options { music: number; sounds: number; blood: Blood; difficulty: Difficulty; hints: boolean; screen: Screen; rival: boolean }
 
 /** The top of the music and the sounds; the middle level, 7, is the mix the game was made with. */
 export const LEVELS = 10;
 const MIDDLE = 7;
-export const DEFAULT_OPTIONS: Readonly<Options> = Object.freeze({ music: MIDDLE, sounds: MIDDLE, blood: 'red', difficulty: 'normal', hints: true, screen: 'sharp' });
+export const DEFAULT_OPTIONS: Readonly<Options> = Object.freeze({ music: MIDDLE, sounds: MIDDLE, blood: 'red', difficulty: 'normal', hints: true, screen: 'sharp', rival: true });
 
 const KEY = 'unextinguished.options';
 
@@ -37,20 +38,21 @@ export function loadOptions(store: Store, touch = false): Options {
     blood: o.blood === 'ash' || o.blood === 'red' ? o.blood : DEFAULT_OPTIONS.blood,
     difficulty: o.difficulty === 'easy' || o.difficulty === 'normal' ? o.difficulty : touch ? 'easy' : DEFAULT_OPTIONS.difficulty,
     hints: typeof o.hints === 'boolean' ? o.hints : DEFAULT_OPTIONS.hints,
+    rival: typeof o.rival === 'boolean' ? o.rival : DEFAULT_OPTIONS.rival,
     // An earlier game kept only whether the screen was an old tube: a yes or a no.
     screen: SCREENS.includes(o.screen as Screen) ? (o.screen as Screen) : o.crt === true ? 'tube' : DEFAULT_OPTIONS.screen,
   };
 }
 
 export function saveOptions(store: Store, o: Options): void {
-  store.set(KEY, JSON.stringify({ music: o.music, sounds: o.sounds, blood: o.blood, difficulty: o.difficulty, hints: o.hints, screen: o.screen }));
+  store.set(KEY, JSON.stringify({ music: o.music, sounds: o.sounds, blood: o.blood, difficulty: o.difficulty, hints: o.hints, screen: o.screen, rival: o.rival }));
 }
 
 /** What a level makes of the loudness the game was made with: 1 at the middle, nothing at 0. */
 export function levelGain(level: number): number { return (level / MIDDLE) ** 2; }
 
-export const OPTION_LINES = ['MUSIC', 'SOUNDS', 'BLOOD', 'DIFFICULTY', 'HINTS', 'SCREEN', 'BACK'] as const;
-export type Changed = 'music' | 'sounds' | 'blood' | 'difficulty' | 'hints' | 'screen' | null;
+export const OPTION_LINES = ['MUSIC', 'SOUNDS', 'BLOOD', 'DIFFICULTY', 'HINTS', 'SCREEN', 'BEST RUN', 'BACK'] as const;
+export type Changed = 'music' | 'sounds' | 'blood' | 'difficulty' | 'hints' | 'screen' | 'rival' | null;
 
 /** The options screen: a line chosen, the options as they are being set, whether it is closed. */
 export class OptionsMenu {
@@ -69,7 +71,7 @@ export class OptionsMenu {
   /** Jump or A: the blood or the difficulty turns, BACK closes; on a level it does nothing. */
   confirm(): void {
     this.changed = null;
-    if (['BLOOD', 'DIFFICULTY', 'HINTS', 'SCREEN'].includes(OPTION_LINES[this.line])) this.turn(1);
+    if (['BLOOD', 'DIFFICULTY', 'HINTS', 'SCREEN', 'BEST RUN'].includes(OPTION_LINES[this.line])) this.turn(1);
     else if (OPTION_LINES[this.line] === 'BACK') this.done = true;
   }
   back(): void { this.changed = null; this.done = true; }
@@ -93,6 +95,9 @@ export class OptionsMenu {
     } else if (what === 'SCREEN') {
       o.screen = SCREENS[(SCREENS.indexOf(o.screen) + by + SCREENS.length) % SCREENS.length];
       this.changed = 'screen';
+    } else if (what === 'BEST RUN') {
+      o.rival = !o.rival;
+      this.changed = 'rival';
     }
   }
 }

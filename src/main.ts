@@ -20,6 +20,7 @@ import { Stage } from './render/frame';
 import { centered } from './render/text';
 import { Tube } from './render/tube';
 import { TouchPad } from './touch';
+import { bestRun, keepBest, Recorder } from './replay';
 import { detail, nextDetail } from './render/detail';
 import { drawOverture, overtureSounds } from './render/overture';
 import { Storm } from './render/storm';
@@ -99,6 +100,7 @@ function run(assets: Assets, levels: Level[]): void {
   let scene: Scene = 'title', sceneT = 0, tally: Run = NO_RUN;
   let index = 0;
   let world: World | null = null, stage: Stage | null = null;
+  let recorder = new Recorder();                    // the run being played, pose by pose: the best of a level is shown again
   let last = 0, bank = 0, clock = 0, paused = false;
   // The trial mode ("?test"): a board of its own, with a few names on it, and N to win a level at once.
   const trial = testMode(location.search);
@@ -171,6 +173,10 @@ function run(assets: Assets, levels: Level[]): void {
     const boss = !!world.boss, beast = !!world.beast;
     stage = new Stage(world, assets, openingWords(level.settings.title, boss ? 'boss' : beast ? 'beast' : world.fall ? 'fall' : world.braziers.length ? 'fires' : ''), wonWords(i, levels.length, boss || beast, beast ? 'BEAST SLAIN' : 'DEMON SLAIN'));
     stage.ash = ashen();
+    recorder = new Recorder();
+    stage.rival = settings.rival && !demo ? bestRun(store, level.settings.name) : null;
+    // Said once as the level begins, to who has hints: what the pale figure is.
+    hint = stage.rival && settings.hints ? { text: 'THE PALE ONE IS YOUR BEST RUN', t: 0 } : null;
     if (demo) { world.invincible = true; levelCheated = true; stage.demo = true; mind = makeDemoMind(); demoT = 0; }
     if (!demo) sound.setMusic(level.settings.music, level.settings.intro);        // the demo is the title still: its tune plays on
     sound.setPlace({ rain: level.settings.rain, drips: level.settings.water > 0 });
@@ -275,7 +281,10 @@ function run(assets: Assets, levels: Level[]): void {
         clock += STEP;
       }
     }
+    if (w.state === 'play' && scene === 'play') recorder.sample(w.clock, st.heroPose(clock));
     if (w.state === 'won' && !result) {
+      // The run just played is kept if it is the best of this level: its shade will run beside the hero next time.
+      if (scene === 'play' && !levelCheated) keepBest(store, w.level.settings.name, { time: w.clock, poses: recorder.poses });
       // The level won, against the board: a time good enough asks for a name.
       const key = w.level.settings.name, at = levelCheated || levelEased ? null : board.place(key, w.clock);
       result = { time: w.clock, best: board.best(key), place: at, cheated: levelCheated, easy: levelEased };
@@ -335,6 +344,7 @@ function run(assets: Assets, levels: Level[]): void {
       // The options are open: the keys work them, and do nothing else; the game waits.
       const menu = options, changed = feedOptions(menu, c.typed, c.pad);
       if (changed) apply(menu.options, changed);
+      if (changed === 'rival' && stage && world && scene === 'play') stage.rival = menu.options.rival ? bestRun(store, world.level.settings.name) : null;
       if (menu.done) { options = null; if (scene === 'play' && paused) sound.hush(true); }
       Object.assign(c, { x: 0, up: false, down: false, jump: false, guard: false, jumpPressed: false, attackPressed: false, specialPressed: false, restartPressed: false, pausePressed: false, winPressed: false, typed: [], pad: { ...c.pad, up: false, down: false, left: false, right: false } });
     } else {

@@ -183,7 +183,7 @@ export const OPTIONS_HINT = 'ARROWS CHOOSE AND CHANGE  O BACK';
  * squares, the blood red or ash, and how to work it under them.
  */
 export function drawOptions(g: CanvasRenderingContext2D, t: number, menu: OptionsMenu, musicOn: boolean): void {
-  const px = 150, pw = 340, py = 110, ph = 218;
+  const px = 150, pw = 340, ph = 64 + OPTION_LINES.length * 22, py = Math.round(222 - ph / 2);      // as tall as its lines, under the name
   g.fillStyle = 'rgba(10,8,20,0.94)'; g.fillRect(px, py, pw, ph);
   g.strokeStyle = 'rgba(154,143,192,0.8)'; g.lineWidth = 2; g.strokeRect(px + 1, py + 1, pw - 2, ph - 2);
   centered(g, 'OPTIONS', py + 12, GOLD);
@@ -205,6 +205,7 @@ export function drawOptions(g: CanvasRenderingContext2D, t: number, menu: Option
     else if (what === 'DIFFICULTY') text(g, o.difficulty === 'easy' ? 'EASY' : 'NORMAL', vx, y, o.difficulty === 'easy' ? '#8ff0c0' : PALE);
     else if (what === 'HINTS') text(g, o.hints ? 'ON' : 'OFF', vx, y, o.hints ? PALE : DIM);
     else if (what === 'SCREEN') text(g, SCREEN_NAMES[o.screen], vx, y, o.screen === 'sharp' ? PALE : '#9fe0ff');
+    else if (what === 'BEST RUN') text(g, o.rival ? 'SHOWN' : 'HIDDEN', vx, y, o.rival ? PALE : DIM);
   });
   centered(g, OPTIONS_HINT, py + ph - 22, DIM);
 }

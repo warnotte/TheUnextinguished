@@ -5,7 +5,7 @@
   var SCREEN_NAMES = { sharp: "SHARP", tube: "OLD TUBE", amstrad: "AMSTRAD CPC", c64: "COMMODORE 64", gameboy: "GAME BOY" };
   var LEVELS = 10;
   var MIDDLE = 7;
-  var DEFAULT_OPTIONS = Object.freeze({ music: MIDDLE, sounds: MIDDLE, blood: "red", difficulty: "normal", hints: true, screen: "sharp" });
+  var DEFAULT_OPTIONS = Object.freeze({ music: MIDDLE, sounds: MIDDLE, blood: "red", difficulty: "normal", hints: true, screen: "sharp", rival: true });
   var KEY = "unextinguished.options";
   function loadOptions(store, touch2 = false) {
     let kept = null;
@@ -22,17 +22,18 @@
       blood: o.blood === "ash" || o.blood === "red" ? o.blood : DEFAULT_OPTIONS.blood,
       difficulty: o.difficulty === "easy" || o.difficulty === "normal" ? o.difficulty : touch2 ? "easy" : DEFAULT_OPTIONS.difficulty,
       hints: typeof o.hints === "boolean" ? o.hints : DEFAULT_OPTIONS.hints,
+      rival: typeof o.rival === "boolean" ? o.rival : DEFAULT_OPTIONS.rival,
       // An earlier game kept only whether the screen was an old tube: a yes or a no.
       screen: SCREENS.includes(o.screen) ? o.screen : o.crt === true ? "tube" : DEFAULT_OPTIONS.screen
     };
   }
   function saveOptions(store, o) {
-    store.set(KEY, JSON.stringify({ music: o.music, sounds: o.sounds, blood: o.blood, difficulty: o.difficulty, hints: o.hints, screen: o.screen }));
+    store.set(KEY, JSON.stringify({ music: o.music, sounds: o.sounds, blood: o.blood, difficulty: o.difficulty, hints: o.hints, screen: o.screen, rival: o.rival }));
   }
   function levelGain(level) {
     return (level / MIDDLE) ** 2;
   }
-  var OPTION_LINES = ["MUSIC", "SOUNDS", "BLOOD", "DIFFICULTY", "HINTS", "SCREEN", "BACK"];
+  var OPTION_LINES = ["MUSIC", "SOUNDS", "BLOOD", "DIFFICULTY", "HINTS", "SCREEN", "BEST RUN", "BACK"];
   var OptionsMenu = class {
     line = 0;
     done = false;
@@ -59,7 +60,7 @@
     /** Jump or A: the blood or the difficulty turns, BACK closes; on a level it does nothing. */
     confirm() {
       this.changed = null;
-      if (["BLOOD", "DIFFICULTY", "HINTS", "SCREEN"].includes(OPTION_LINES[this.line])) this.turn(1);
+      if (["BLOOD", "DIFFICULTY", "HINTS", "SCREEN", "BEST RUN"].includes(OPTION_LINES[this.line])) this.turn(1);
       else if (OPTION_LINES[this.line] === "BACK") this.done = true;
     }
     back() {
@@ -85,6 +86,9 @@
       } else if (what === "SCREEN") {
         o.screen = SCREENS[(SCREENS.indexOf(o.screen) + by + SCREENS.length) % SCREENS.length];
         this.changed = "screen";
+      } else if (what === "BEST RUN") {
+        o.rival = !o.rival;
+        this.changed = "rival";
       }
     }
   };
@@ -1883,7 +1887,7 @@
   }
   var OPTIONS_HINT = "ARROWS CHOOSE AND CHANGE  O BACK";
   function drawOptions(g2, t, menu, musicOn) {
-    const px = 150, pw = 340, py = 110, ph = 218;
+    const px = 150, pw = 340, ph = 64 + OPTION_LINES.length * 22, py = Math.round(222 - ph / 2);
     g2.fillStyle = "rgba(10,8,20,0.94)";
     g2.fillRect(px, py, pw, ph);
     g2.strokeStyle = "rgba(154,143,192,0.8)";
@@ -1914,6 +1918,7 @@
       else if (what === "DIFFICULTY") text(g2, o.difficulty === "easy" ? "EASY" : "NORMAL", vx, y, o.difficulty === "easy" ? "#8ff0c0" : PALE);
       else if (what === "HINTS") text(g2, o.hints ? "ON" : "OFF", vx, y, o.hints ? PALE : DIM);
       else if (what === "SCREEN") text(g2, SCREEN_NAMES[o.screen], vx, y, o.screen === "sharp" ? PALE : "#9fe0ff");
+      else if (what === "BEST RUN") text(g2, o.rival ? "SHOWN" : "HIDDEN", vx, y, o.rival ? PALE : DIM);
     });
     centered(g2, OPTIONS_HINT, py + ph - 22, DIM);
   }
@@ -4938,6 +4943,92 @@
     return { image: (key) => get(images, key, "picture"), sheet: (name2) => get(sheets, name2, "sheet") };
   }
 
+  // src/replay.ts
+  var RATE = 30;
+  var LONGEST = 600;
+  var KEY3 = "unextinguished.shade.";
+  var Recorder = class {
+    poses = [];
+    /** Told as often as one likes, with the clock of the level: it keeps what falls on its own beat. */
+    sample(clock, pose) {
+      const slot = Math.min(Math.floor(clock * RATE + 1e-6), LONGEST * RATE - 1);
+      if (slot < this.poses.length) return;
+      const held = this.poses[this.poses.length - 1] ?? pose;
+      while (this.poses.length < slot) this.poses.push({ ...held });
+      this.poses.push({ x: Math.round(pose.x), y: Math.round(pose.y), frame: pose.frame, left: pose.left });
+    }
+  };
+  function poseAt(run2, clock) {
+    const at = clock * RATE, i = Math.floor(at);
+    if (clock < 0 || i >= run2.poses.length) return null;
+    const a = run2.poses[i], b = run2.poses[i + 1] ?? a, k = at - i;
+    const far = Math.abs(b.x - a.x) > 40 || Math.abs(b.y - a.y) > 40;
+    return far ? a : { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, frame: a.frame, left: a.left };
+  }
+  var BYTES = 5;
+  var ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  function toBase64(bytes) {
+    let out = "";
+    for (let i = 0; i < bytes.length; i += 3) {
+      const n = bytes[i] << 16 | (bytes[i + 1] ?? 0) << 8 | (bytes[i + 2] ?? 0);
+      out += ALPHABET[n >> 18 & 63] + ALPHABET[n >> 12 & 63] + (i + 1 < bytes.length ? ALPHABET[n >> 6 & 63] : "=") + (i + 2 < bytes.length ? ALPHABET[n & 63] : "=");
+    }
+    return out;
+  }
+  function fromBase64(text2) {
+    if (text2.length % 4 !== 0 || /[^A-Za-z0-9+/=]/.test(text2)) return null;
+    const pad = text2.endsWith("==") ? 2 : text2.endsWith("=") ? 1 : 0, out = new Uint8Array(text2.length / 4 * 3 - pad);
+    for (let i = 0, o = 0; i < text2.length; i += 4) {
+      const n = [0, 1, 2, 3].reduce((sum, k) => sum << 6 | Math.max(0, ALPHABET.indexOf(text2[i + k])), 0);
+      if (o < out.length) out[o++] = n >> 16 & 255;
+      if (o < out.length) out[o++] = n >> 8 & 255;
+      if (o < out.length) out[o++] = n & 255;
+    }
+    return out;
+  }
+  function encodeRun(run2) {
+    const bytes = new Uint8Array(run2.poses.length * BYTES);
+    run2.poses.forEach((p, i) => {
+      const x = Math.round(p.x) & 65535, y = Math.round(p.y) & 65535, o = i * BYTES;
+      bytes[o] = x & 255;
+      bytes[o + 1] = x >> 8;
+      bytes[o + 2] = y & 255;
+      bytes[o + 3] = y >> 8;
+      bytes[o + 4] = p.frame & 127 | (p.left ? 128 : 0);
+    });
+    return JSON.stringify({ v: 1, t: run2.time, p: toBase64(bytes) });
+  }
+  function decodeRun(text2) {
+    let kept = null;
+    try {
+      kept = JSON.parse(text2);
+    } catch {
+      return null;
+    }
+    const o = kept && typeof kept === "object" ? kept : {};
+    if (o.v !== 1 || typeof o.t !== "number" || !(o.t > 0) || typeof o.p !== "string") return null;
+    const bytes = fromBase64(o.p);
+    if (!bytes || bytes.length % BYTES !== 0) return null;
+    const signed = (lo, hi) => {
+      const n = lo | hi << 8;
+      return n >= 32768 ? n - 65536 : n;
+    };
+    const poses = [];
+    for (let i = 0; i < bytes.length; i += BYTES) poses.push({ x: signed(bytes[i], bytes[i + 1]), y: signed(bytes[i + 2], bytes[i + 3]), frame: bytes[i + 4] & 127, left: (bytes[i + 4] & 128) !== 0 });
+    return { time: o.t, poses };
+  }
+  function bestRun(store, level) {
+    const text2 = store.get(KEY3 + level);
+    return text2 ? decodeRun(text2) : null;
+  }
+  function keepBest(store, level, run2) {
+    if (!run2.poses.length || !(run2.time > 0)) return false;
+    const best = bestRun(store, level);
+    if (best && best.time <= run2.time) return false;
+    store.set(KEY3 + level, encodeRun(run2));
+    return true;
+  }
+
   // src/render/detail.ts
   var FULL = 2;
   var BARE = 0;
@@ -6677,6 +6768,8 @@
     blood;
     lens = new Lens(VIEW_W, VIEW_H);
     // blood thrown at the screen
+    /** The best run of this level, shown again beside the hero; none, or hidden: null. */
+    rival = null;
     grade = new Grade();
     // the glow of what is bright, the dark at the edges
     stains;
@@ -6997,6 +7090,7 @@
       g2.setTransform(1, 0, 0, 1, 0, 0);
       if (detail.level > BARE) this.lights.haze(g2);
       g2.translate(-cx, -cy);
+      this.drawRival(g2);
       this.drawAir(g2, t);
       g2.setTransform(1, 0, 0, 1, 0, 0);
       if (w.fall) this.drawFall(g2, w.fall, cx, cy, t);
@@ -8295,6 +8389,22 @@
         g2.drawImage(this.assets.image("orb/" + (1 + Math.floor(t * 8 + phase) % 3)), m.x - 13, y - 13);
       });
     }
+    /** The hero as he is drawn now: the middle of his feet, the picture he wears, the way he faces. For the record of the run. */
+    heroPose(t) {
+      const h = this.world.hero;
+      return { x: h.x + h.w / 2, y: h.y + h.h, frame: Math.max(0, MONK_FRAMES.indexOf(this.monkFrame(h, t))), left: h.facing < 0 };
+    }
+    // The shade of the best run of this level: the hero as he was then, at this moment of the level, pale. It is
+    // drawn after the light, so that it is seen in the dark too, and takes no part in the game.
+    drawRival(g2) {
+      if (!this.rival || this.scenery || this.world.state !== "play") return;
+      const p = poseAt(this.rival, this.world.clock);
+      if (!p) return;
+      g2.save();
+      g2.globalAlpha = 0.3;
+      this.sprite(g2, "monkflash/" + MONK_FRAMES[p.frame % MONK_FRAMES.length], p.x, p.y, MONK_ANCHOR, p.left);
+      g2.restore();
+    }
     monkFrame(a, t) {
       if (a.dazed > 0) return "hurt" + (1 + Math.floor(t * 3) % 2);
       if (a.hurtT > 0 || a.stun > 0) return "hurt" + (1 + Math.floor(t * 10) % 2);
@@ -9367,6 +9477,7 @@ html.touch #touch { display:block; }
     let scene = "title", sceneT = 0, tally = NO_RUN;
     let index = 0;
     let world = null, stage = null;
+    let recorder = new Recorder();
     let last = 0, bank = 0, clock = 0, paused = false;
     const trial = testMode(location.search);
     const board = new Board(trial ? apart(browserStore()) : browserStore());
@@ -9445,6 +9556,9 @@ html.touch #touch { display:block; }
       const boss = !!world.boss, beast = !!world.beast;
       stage = new Stage(world, assets, openingWords(level.settings.title, boss ? "boss" : beast ? "beast" : world.fall ? "fall" : world.braziers.length ? "fires" : ""), wonWords(i, levels.length, boss || beast, beast ? "BEAST SLAIN" : "DEMON SLAIN"));
       stage.ash = ashen();
+      recorder = new Recorder();
+      stage.rival = settings.rival && !demo ? bestRun(store, level.settings.name) : null;
+      hint = stage.rival && settings.hints ? { text: "THE PALE ONE IS YOUR BEST RUN", t: 0 } : null;
       if (demo) {
         world.invincible = true;
         levelCheated = true;
@@ -9627,7 +9741,9 @@ html.touch #touch { display:block; }
           clock += STEP;
         }
       }
+      if (w.state === "play" && scene === "play") recorder.sample(w.clock, st.heroPose(clock));
       if (w.state === "won" && !result) {
+        if (scene === "play" && !levelCheated) keepBest(store, w.level.settings.name, { time: w.clock, poses: recorder.poses });
         const key = w.level.settings.name, at = levelCheated || levelEased ? null : board.place(key, w.clock);
         result = { time: w.clock, best: board.best(key), place: at, cheated: levelCheated, easy: levelEased };
         if (at !== null) naming = { name: new Initials(board.lastName), key, time: w.clock };
@@ -9687,6 +9803,7 @@ html.touch #touch { display:block; }
       } else if (options) {
         const menu = options, changed = feedOptions(menu, c.typed, c.pad);
         if (changed) apply(menu.options, changed);
+        if (changed === "rival" && stage && world && scene === "play") stage.rival = menu.options.rival ? bestRun(store, world.level.settings.name) : null;
         if (menu.done) {
           options = null;
           if (scene === "play" && paused) sound.hush(true);
