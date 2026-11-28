@@ -9,7 +9,7 @@ import { feedOptions, loadOptions, type Changed, type Options, OptionsMenu, save
 import { feedPause, PauseMenu } from './pause';
 import { hintFor } from './hints';
 import { HINT_TIME } from './render/hud';
-import { type Frame, Input } from './input';
+import { type Frame, Input, moveLetters } from './input';
 import { KIND_NAMES } from './level/kinds';
 import { type Level, parseLevel } from './level/tiled';
 import { LEVEL_NAMES, LEVELS } from './levels';
@@ -24,7 +24,7 @@ import { bestRun, keepBest, Recorder } from './replay';
 import { detail, nextDetail } from './render/detail';
 import { drawOverture, overtureSounds } from './render/overture';
 import { Storm } from './render/storm';
-import { drawCredits, drawEnd, drawOptions, drawTitle } from './render/title';
+import { drawCredits, drawEnd, drawOptions, drawTitle, keyboard } from './render/title';
 import { apart, Board, browserStore, seedBoard } from './records';
 import { text } from './render/text';
 import { demoControls, type DemoMind, makeDemoMind } from './sim/demo';
@@ -89,6 +89,11 @@ const IDLE = 25;              // seconds on the title with nobody at the control
 const DEMO_LENGTH = 40;       // seconds a demo lasts, at most
 
 
+// What is written on the keys that move the hero: guessed from the language at once, then asked of the browser, if it tells.
+keyboard.letters = moveLetters(null, navigator.language);
+(navigator as unknown as { keyboard?: { getLayoutMap?: () => Promise<{ get(code: string): string | undefined }> } }).keyboard?.getLayoutMap?.()
+  .then(layout => { keyboard.letters = moveLetters(layout, navigator.language); }).catch(() => {});
+
 function run(assets: Assets, levels: Level[]): void {
   const asked = firstLevel(location.search, levels.length);
   const place = levels[titleLevel(levels)];
@@ -102,6 +107,7 @@ function run(assets: Assets, levels: Level[]): void {
   let world: World | null = null, stage: Stage | null = null;
   let recorder = new Recorder();                    // the run being played, pose by pose: the best of a level is shown again
   let last = 0, bank = 0, clock = 0, paused = false;
+  let letGo = false;                     // while a level waits: every key that was held as it started has been let go
   // The trial mode ("?test"): a board of its own, with a few names on it, and N to win a level at once.
   const trial = testMode(location.search);
   const board = new Board(trial ? apart(browserStore()) : browserStore());
@@ -189,6 +195,8 @@ function run(assets: Assets, levels: Level[]): void {
     // Asked for ahead: this level's tune, the next one's, or after the last level the tune of the end.
     sound.preload([level.settings.music, level.settings.intro, next ? next.music : endPlace.settings.ending || place.settings.music, next?.intro ?? ''].filter(Boolean));
     paused = false; sound.hush(false); bank = 0;
+    // The level waits for the hero's first move; not the demo, which nobody plays.
+    world.waiting = !demo; letGo = false;
   };
   const show = (s: 'title' | 'end' | 'credits'): void => {
     if (s === 'credits') { scene = s; sceneT = 0; return; }        // over the end, at dawn, to its tune
@@ -271,6 +279,11 @@ function run(assets: Assets, levels: Level[]): void {
       if (next === 'end') show('end'); else start(next);
       return;
     }
+    if (w.waiting && !letGo) {
+      // A key still held from before (the jump that started the level, a direction) does not begin it: a new one does.
+      if (c.x === 0 && !c.up && !c.down && !c.jump && !c.guard) letGo = true;
+      Object.assign(c, { x: 0, up: false, down: false, jump: false, guard: false, jumpPressed: false, attackPressed: false, specialPressed: false });
+    }
     if (!paused) {
       // A finishing blow is watched in slow motion, once the freeze of the blow is over.
       const rate = w.slow > 0 && w.hitStop <= 0 ? SLOW_RATE : 1;
@@ -299,9 +312,9 @@ function run(assets: Assets, levels: Level[]): void {
     st.collisions = collisions;
     st.pauseAt = pauseMenu.line;
     // A hint for a beginner, when the moment comes; not in the demo, nor when they are silenced.
-    if (hint && !paused) { hint.t += elapsed; if (hint.t > HINT_TIME) hint = null; }
+    if (hint && !paused && !w.waiting) { hint.t += elapsed; if (hint.t > HINT_TIME) hint = null; }
     if (!hint && !paused && scene === 'play' && settings.hints) {
-      const h = hintFor(w, hintsSeen, touch?.active ? 'touch' : input.usingPad);
+      const h = hintFor(w, hintsSeen, touch?.active ? 'touch' : input.usingPad ? 'pad' : input.letters ? 'letters' : 'keys');
       if (h) { hintsSeen.add(h.key); hint = { text: h.text, t: 0 }; }
     }
     st.hint = scene === 'play' && !options ? hint : null;

@@ -293,6 +293,20 @@ const chamber = await game(() => ({ name: __game.world.level.settings.name, boss
 check('no rain is heard where none falls', await game(() => !__game.sound.ambience.rain));
 check('the seventh level is the bell chamber, with its demon and no door', chamber.name === 'clocher' && chamber.boss && chamber.door === null, JSON.stringify(chamber));
 await game(() => { __game.world.invincible = true; });
+// A level waits for the hero's first move: its clock stands still, and it says so; a key held from before does not count.
+await page.waitForTimeout(700);
+const waits = await game(() => ({ waiting: __game.world.waiting, clock: __game.world.clock }));
+check('a level waits for the first move of the hero: its clock stands still', waits.waiting === true && waits.clock === 0, JSON.stringify(waits));
+await page.locator('#screen').screenshot({ path: 'tests/e2e/out/waiting.png' });
+await keys('KeyC');
+await page.waitForTimeout(400);
+const begun = await game(() => ({ waiting: __game.world.waiting, clock: __game.world.clock }));
+check('the first move begins it', begun.waiting === false && begun.clock > 0.1, JSON.stringify(begun));
+// Escape pauses, as P does; and again goes on.
+await keys('Escape');
+check('Escape pauses the level', await game(() => __game.paused === true));
+await keys('Escape');
+check('Escape again goes on', await game(() => __game.paused === false));
 await page.waitForFunction(() => __game.world.foes.some(f => f.kind === 'skeleton'), null, { timeout: 8000 }).catch(() => {});
 check('the bell tolls and raises skeletons', await game(() => __game.world.foes.some(f => f.kind === 'skeleton')));
 await page.locator('#screen').screenshot({ path: 'tests/e2e/out/chamber.png' });
@@ -308,6 +322,7 @@ await page.keyboard.press('Space');
 await page.waitForTimeout(600);
 // After the demon, the tower falls: the last level, the collapse coming down after the hero.
 const falling = await game(() => ({ name: __game.world.level.settings.name, fall: !!__game.world.fall }));
+await keys('KeyC');                 // the hero's first move: the level begins
 check('after the demon the tower falls', falling.name === 'effondrement' && falling.fall, JSON.stringify(falling));
 await page.waitForFunction(() => __game.world.fall.y > -20, null, { timeout: 8000 }).catch(() => {});
 check('and comes down', await game(() => __game.world.fall.y > -20));
@@ -321,6 +336,7 @@ await page.keyboard.press('Space');
 await page.waitForTimeout(600);
 // Out of the fallen belfry, the cemetery: out of doors under its own sky; the dead come up out of the ground.
 const cemetery = await game(() => ({ name: __game.world.level.settings.name, skyline: __game.world.level.settings.skyline }));
+await keys('KeyC');                 // the hero's first move: the level begins
 check('out of the fallen belfry, the cemetery, under its own sky', cemetery.name === 'cimetiere' && cemetery.skyline === 'cemetery', JSON.stringify(cemetery));
 await game(() => { const w = __game.world, h = w.hero; w.invincible = true; Object.assign(h, { x: 1180, y: 320 - h.h, vx: 0, vy: 0, onGround: true, climbing: false, lastFloor: 20 }); });      // on firm ground, clear of the pits
 // Near him: the one that came up at the entrance, before he was moved here, goes back under at once and does not count.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Input, type PadLike } from '../src/input';
+import { Input, moveLetters, type PadLike } from '../src/input';
 
 // A stand-in for the window: it only has to carry key events.
 class Keys extends EventTarget {
@@ -7,6 +7,22 @@ class Keys extends EventTarget {
   up(code: string) { this.dispatchEvent(Object.assign(new Event('keyup'), { code })); }
 }
 const pad = (axes: number[], pressed: number[] = []): PadLike => ({ connected: true, axes, buttons: Array.from({ length: 16 }, (_, i) => ({ pressed: pressed.includes(i) })) });
+
+describe('the letters that move the hero', () => {
+  it('are those written on the keys, when the browser says what is written on them', () => {
+    const french = new Map([['KeyW', 'z'], ['KeyA', 'q'], ['KeyS', 's'], ['KeyD', 'd']]);
+    expect(moveLetters(french, 'en-US')).toBe('Z Q S D');
+    expect(moveLetters(new Map([['KeyW', 'w'], ['KeyA', 'a'], ['KeyS', 's'], ['KeyD', 'd']]), 'fr-BE')).toBe('W A S D');
+  });
+
+  it('are guessed from the language when it does not: Z Q S D in France and in Belgium, W A S D elsewhere', () => {
+    expect(moveLetters(null, 'fr-BE')).toBe('Z Q S D');
+    expect(moveLetters(null, 'fr')).toBe('Z Q S D');
+    expect(moveLetters(null, 'fr-CA')).toBe('W A S D');
+    expect(moveLetters(null, 'en-GB')).toBe('W A S D');
+    expect(moveLetters(new Map(), 'fr-FR')).toBe('Z Q S D');       // a map that knows none of the four keys says nothing
+  });
+});
 
 describe('Input', () => {
   it('reads the arrows and the physical WASD keys', () => {
@@ -80,8 +96,10 @@ describe('Input', () => {
   });
 
   it('reads the gamepad apart, for a name: the stick, A, B and Start, once each', () => {
-    let pads: (PadLike | null)[] = [pad([0, -0.8], [0])];
+    let pads: (PadLike | null)[] = [pad([0, 0])];
     const input = new Input(new Keys(), () => pads);
+    input.read();
+    pads = [pad([0, -0.8], [0])];
     expect(input.read().pad).toMatchObject({ up: true, down: false, confirm: true, back: false, finish: false });
     expect(input.read().pad).toMatchObject({ up: false, confirm: false });
     pads = [pad([0, 0], [1, 9, 13])];
@@ -97,7 +115,10 @@ describe('Input', () => {
 
   it('repeats a direction of the gamepad held down, after a moment', () => {
     let now = 0;
-    const input = new Input(new Keys(), () => [pad([0.9, 0])], () => now);
+    let pads = [pad([0, 0])];
+    const input = new Input(new Keys(), () => pads, () => now);
+    input.read();
+    pads = [pad([0.9, 0])];
     const right = () => input.read().pad.right;
     expect(right()).toBe(true);
     now = 200; expect(right()).toBe(false);
@@ -132,8 +153,10 @@ describe('Input', () => {
   });
 
   it('reads the stick, the d-pad and the buttons', () => {
-    let pads: (PadLike | null)[] = [pad([0.9, 0])];
+    let pads: (PadLike | null)[] = [pad([0, 0])];
     const input = new Input(new Keys(), () => pads);
+    input.read();
+    pads = [pad([0.9, 0])];
     expect(input.read().x).toBe(1);
     pads = [pad([0.2, 0])];
     expect(input.read().x).toBe(0);                          // inside the dead zone
@@ -148,13 +171,80 @@ describe('Input', () => {
   });
 
   it('stops the hero when the gamepad disappears', () => {
-    let pads: (PadLike | null)[] = [pad([1, 0], [0])];
+    let pads: (PadLike | null)[] = [pad([0, 0])];
     const input = new Input(new Keys(), () => pads);
+    input.read();
+    pads = [pad([1, 0], [0])];
     expect(input.read()).toMatchObject({ x: 1, jump: true });
     pads = [null];
     expect(input.read()).toMatchObject({ x: 0, jump: false, jumpPressed: false });
     pads = [];
     expect(input.read().x).toBe(0);
+  });
+
+  // A flight stick's throttle, or its pedals, rest at the end of their travel, not in the middle: the browser
+  // hands them over as gamepads, and the hero ran to one side for ever.
+  it('does not take a throttle resting at its end for a direction held', () => {
+    const input = new Input(new Keys(), () => [pad([-1, 1])]);
+    for (let i = 0; i < 5; i++) expect(input.read()).toMatchObject({ x: 0, up: false, down: false, any: false });
+    expect(input.usingPad).toBe(false);
+  });
+
+  it('believes an axis once it has been seen at rest in its middle', () => {
+    let pads: (PadLike | null)[] = [pad([-1, 0])];
+    const input = new Input(new Keys(), () => pads);
+    expect(input.read().x).toBe(0);
+    pads = [pad([0.1, 0])];
+    expect(input.read().x).toBe(0);
+    pads = [pad([-1, 0])];
+    expect(input.read().x).toBe(-1);
+  });
+
+  it('is to see a gamepad at rest again when it has gone and come back', () => {
+    let pads: (PadLike | null)[] = [pad([0, 0])];
+    const input = new Input(new Keys(), () => pads);
+    input.read();
+    pads = [null]; input.read();
+    pads = [pad([1, 0])];
+    expect(input.read().x).toBe(0);
+  });
+
+  it('does not take a switch left on for a button held, on a device the browser does not know as a gamepad', () => {
+    const odd = (pressed: number[]): PadLike => ({ ...pad([0, 0], pressed), mapping: '' });
+    let pads: (PadLike | null)[] = [odd([0, 2, 8])];
+    const input = new Input(new Keys(), () => pads);
+    for (let i = 0; i < 3; i++) expect(input.read()).toMatchObject({ jump: false, jumpPressed: false, attackPressed: false, pausePressed: false });
+    // Let go once, the button is a button like any other.
+    pads = [odd([2, 8])]; input.read();
+    pads = [odd([0, 2, 8])];
+    expect(input.read()).toMatchObject({ jump: true, jumpPressed: true, attackPressed: false });
+  });
+
+  it('takes the first press of a gamepad the browser knows: the one that woke it', () => {
+    const input = new Input(new Keys(), () => [{ ...pad([0, 0], [0]), mapping: 'standard' }]);
+    expect(input.read()).toMatchObject({ jump: true, jumpPressed: true });
+  });
+
+  it('reads Escape as the pause, as P is', () => {
+    const keys = new Keys(), input = new Input(keys, () => []);
+    keys.down('Escape', false, 'Escape');
+    expect(input.read().pausePressed).toBe(true);
+    expect(input.read().pausePressed).toBe(false);
+  });
+
+  it('knows which hand strikes: the left (X C V, with the arrows) or the right (J K L I, with the letters that move)', () => {
+    const keys = new Keys(), input = new Input(keys, () => []);
+    expect(input.letters).toBe(false);
+    keys.down('KeyD'); input.read(); keys.up('KeyD');
+    expect(input.letters).toBe(true);
+    keys.down('Space'); input.read(); keys.up('Space');
+    expect(input.letters).toBe(true);                        // the space bar is under both thumbs: it says nothing
+    keys.down('KeyX'); input.read(); keys.up('KeyX');
+    expect(input.letters).toBe(false);
+    keys.down('KeyJ'); input.read(); keys.up('KeyJ');
+    expect(input.letters).toBe(true);
+    keys.down('ArrowLeft'); input.read();
+    expect(input.letters).toBe(false);
   });
 
   it('lets go of every key when the window loses focus', () => {

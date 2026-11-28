@@ -82,6 +82,8 @@ export class World {
   door: Door | null = null;
   state: WorldState = 'play';
   clock = 0;
+  /** Set by who starts the level: it stands still, its clock too, until the hero's first move, so that one begins when one is ready. */
+  waiting = false;
   hitStop = 0;
   shake = 0;
   slow = 0;                        // while above zero, the page lets time pass slowly
@@ -185,6 +187,11 @@ export class World {
 
   /** Advances by one STEP and returns what happened since the last call. */
   step(controls: Controls): GameEvent[] {
+    if (this.waiting) {
+      const c = controls;
+      if (!(c.x !== 0 || c.up || c.down || c.jump || c.jumpPressed || c.attackPressed || c.guard || c.specialPressed)) return [];
+      this.waiting = false;
+    }
     if (this.hitStop > 0) this.hitStop -= STEP;
     else {
       this.slow = Math.max(0, this.slow - STEP);

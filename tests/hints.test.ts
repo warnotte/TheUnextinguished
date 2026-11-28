@@ -1,7 +1,7 @@
 // The hints for a beginner: the right one at the right moment, once, in the words of the keyboard or
 // of the gamepad, whichever is played with.
 import { describe, expect, it } from 'vitest';
-import { HINTS, hintFor } from '../src/hints';
+import { HINTS, hintFor, wordsOf } from '../src/hints';
 import { writable } from '../src/render/text';
 import { World } from '../src/sim/world';
 import { makeLevel } from './helpers';
@@ -20,6 +20,18 @@ describe('the hints', () => {
     w.foes[0].windup = 0.2;
     expect(hintFor(w, new Set(), false)).toMatchObject({ key: 'guard', text: 'HOLD C TO GUARD' });
     expect(hintFor(w, new Set(), true)).toMatchObject({ key: 'guard', text: 'HOLD LB TO GUARD' });
+  });
+
+  it('speak of the keys under the right hand to who moves with the letters: J strikes, L guards, I charges', () => {
+    const w = room(at('shade', 150));
+    w.foes[0].windup = 0.2;
+    expect(hintFor(w, new Set(), 'letters')).toMatchObject({ key: 'guard', text: 'HOLD L TO GUARD' });
+    expect(wordsOf(HINTS.dazed, 'letters')).toBe('IT IS DAZED: J J - THE KICK ENDS IT');
+    expect(wordsOf(HINTS.charge, 'letters')).toBe('I: FLAMING CHARGE - IT COSTS AN EMBER');
+    expect(wordsOf(HINTS.held, 'letters')).toBe('J J J: STRIKE TO BREAK FREE');
+    expect(wordsOf(HINTS.water, 'letters')).toBe('UNDER THE WATER: SPACE TO COME UP');       // the space bar is under both thumbs
+    // No key of the left hand is left in any of them.
+    for (const hint of Object.values(HINTS)) expect(wordsOf(hint, 'letters')).not.toMatch(/(^|[ :])[XCV]([ :]|$)/);
   });
 
   it('are given once: a hint seen is not given again', () => {

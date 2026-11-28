@@ -18,6 +18,51 @@ const strike = press({ attackPressed: true });
 const effects = (events: GameEvent[]) => events.filter(e => e.type === 'effect').map(e => (e as any).kind);
 const sounds = (events: GameEvent[]) => events.filter(e => e.type === 'sound').map(e => (e as any).name);
 
+describe('a level that waits', () => {
+  const room = () => new World(makeLevel(ROWS, [at('hero', 100), at('shade', 200), at('ghoul', 300)]));
+  const places = (w: World) => w.foes.map(f => Math.round(f.x));
+
+  it('does not wait unless it is told to', () => {
+    const w = room();
+    play(w, NO_CONTROLS, 0.5);
+    expect(w.clock).toBeCloseTo(0.5, 5);
+  });
+
+  it('stands still until the hero moves: no clock, no foe on its way', () => {
+    const w = room();
+    w.waiting = true;
+    const before = places(w);
+    expect(play(w, NO_CONTROLS, 2)).toEqual([]);
+    expect(w.clock).toBe(0);
+    expect(places(w)).toEqual(before);
+    expect(w.waiting).toBe(true);
+  });
+
+  it('begins with the first thing the hero does, which is done at once', () => {
+    for (const first of [{ x: 1 as const }, { jumpPressed: true, jump: true }, { attackPressed: true }, { guard: true }, { specialPressed: true }, { up: true }, { down: true }]) {
+      const w = room();
+      w.waiting = true;
+      play(w, NO_CONTROLS, 1);
+      w.step({ ...NO_CONTROLS, ...first });
+      expect(w.waiting).toBe(false);
+      expect(w.clock).toBeCloseTo(STEP, 6);
+    }
+    const w = room();
+    w.waiting = true;
+    const x = w.hero.x;
+    play(w, { ...NO_CONTROLS, x: 1 }, 0.3);
+    expect(w.hero.x).toBeGreaterThan(x + 10);
+  });
+
+  it('goes on by itself once begun: letting go does not stop it again', () => {
+    const w = room();
+    w.waiting = true;
+    w.step({ ...NO_CONTROLS, x: 1 });
+    play(w, NO_CONTROLS, 0.5);
+    expect(w.clock).toBeGreaterThan(0.5);
+  });
+});
+
 describe('World', () => {
   it('creates the hero, the foes, the embers and the door from the level', () => {
     const w = new World(makeLevel(ROWS, [at('hero', 100), at('shade', 200), at('ghoul', 300), at('ember', 250, 104), at('ember', 260, 104), at('door', 400)]));

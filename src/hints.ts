@@ -8,10 +8,16 @@ import { TILE } from './sim/grid';
 import type { World } from './sim/world';
 
 export interface Hint { keys: string; pad: string; touch: string }
-/** What the game is played with: the hints speak of its keys, of its buttons, or of the words on the glass. */
-export type Device = 'keys' | 'pad' | 'touch';
+/**
+ * What the game is played with: the hints speak of its keys (those of the left hand, with the arrows, or those
+ * of the right, 'letters', for who moves with the letters), of its buttons, or of the words on the glass.
+ */
+export type Device = 'keys' | 'letters' | 'pad' | 'touch';
+// The same moves under the right hand. The space bar is under both thumbs: it keeps its name.
+const RIGHT_HAND: Readonly<Record<string, string>> = { X: 'J', C: 'L', V: 'I' };
 /** A hint, in the words of what is played with. */
-export const wordsOf = (hint: Hint, device: Device): string => hint[device];
+export const wordsOf = (hint: Hint, device: Device): string =>
+  device === 'letters' ? hint.keys.split(' ').map(word => word.replace(/^([XCV])(:?)$/, (_, key: string, colon: string) => RIGHT_HAND[key] + colon)).join(' ') : hint[device];
 
 /** Every hint, keyboard and gamepad, in the order they are looked for: the most pressing first. */
 export const HINTS: Readonly<Record<string, Hint>> = {

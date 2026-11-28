@@ -1384,7 +1384,8 @@
   }
 
   // src/hints.ts
-  var wordsOf = (hint, device) => hint[device];
+  var RIGHT_HAND = { X: "J", C: "L", V: "I" };
+  var wordsOf = (hint, device) => device === "letters" ? hint.keys.split(" ").map((word) => word.replace(/^([XCV])(:?)$/, (_, key, colon) => RIGHT_HAND[key] + colon)).join(" ") : hint[device];
   var HINTS = {
     held: { keys: "X X X: STRIKE TO BREAK FREE", pad: "X X X: STRIKE TO BREAK FREE", touch: "STRIKE AND STRIKE TO BREAK FREE" },
     pillar: { keys: "A GLOW ON THE STONE: FIRE RISES THERE", pad: "A GLOW ON THE STONE: FIRE RISES THERE", touch: "A GLOW ON THE STONE: FIRE RISES THERE" },
@@ -1856,12 +1857,13 @@
     g2.strokeRect(x + 1, y + 1, w - 2, h - 2);
   }
   var blink = (t) => t % 1.1 < 0.8;
+  var keyboard = { letters: "W A S D" };
   var CONTROLS = [
-    ["MOVE", "ARROWS", "STICK"],
-    ["JUMP", "SPACE", "A"],
-    ["STRIKE", "X", "X"],
-    ["GUARD", "C", "LB"],
-    ["CHARGE", "V", "Y"]
+    ["MOVE", "ARROWS", "", "STICK"],
+    ["JUMP", "SPACE", "K", "A"],
+    ["STRIKE", "X", "J", "X"],
+    ["GUARD", "C", "L", "LB"],
+    ["CHARGE", "V", "I", "Y"]
   ];
   function drawTitle(g2, t, page = null, menu = null, musicOn = true, start = null, monk = null) {
     g2.setTransform(1, 0, 0, 1, 0, 0);
@@ -1885,14 +1887,16 @@
     if (page) panel(g2, px, py, pw, 136);
     if (page && page !== "controls") drawTable(g2, page.title, page.entries, px, py, pw);
     else if (page === "controls") {
-      const col = [px + 24, px + 128, px + 228];
+      const col = [px + 16, px + 92, px + 168, px + 252];
       text(g2, "KEYBOARD", col[1], py + 12, GOLD);
-      text(g2, "GAMEPAD", col[2], py + 12, GOLD);
-      CONTROLS.forEach(([what, key, pad], i) => {
+      text(g2, "OR", col[2], py + 12, GOLD);
+      text(g2, "GAMEPAD", col[3], py + 12, GOLD);
+      CONTROLS.forEach(([what, key, other, pad], i) => {
         const y = py + 32 + i * 16;
         text(g2, what, col[0], y, DIM);
         text(g2, key, col[1], y, PALE);
-        text(g2, pad, col[2], y, PALE);
+        text(g2, other || keyboard.letters, col[2], y, PALE);
+        text(g2, pad, col[3], y, PALE);
       });
       centered(g2, "THE CHARGE COSTS AN EMBER", py + 116, DIM);
     }
@@ -2462,7 +2466,7 @@
       return best;
     }
     update(dt) {
-      this.banner = Math.max(0, this.banner - dt);
+      if (!this.world.waiting) this.banner = Math.max(0, this.banner - dt);
       this.finish = Math.max(0, this.finish - dt);
       const foe = this.rival();
       if (foe !== this.foe) {
@@ -2578,6 +2582,7 @@
       } else if (w.state === "play" && this.banner > 0) {
         const top2 = w.boss ? 188 : 40;
         this.opening.forEach((line, i) => centered(g2, line, top2 + i * 16, i === 0 ? "#ffe27a" : "#e2d8f0"));
+        if (w.waiting && t % 1.1 < 0.8) centered(g2, "MOVE WHEN YOU ARE READY", top2 + this.opening.length * 16 + 10, "#ff9a3c");
       } else if (w.state === "play" && w.doorOpen && w.door && Math.floor(t * 2) % 2) centered(g2, "THE DOOR IS OPEN", 40, "#ffe27a");
       const panel2 = (lines) => {
         const h = 44 + lines.length * 24, y = Math.round((VIEW_H - h) / 2) - 10;
@@ -2606,7 +2611,7 @@
     special: ["KeyV", "KeyI"],
     restart: ["KeyR", "Enter"],
     music: ["KeyM"],
-    pause: ["KeyP"],
+    pause: ["KeyP", "Escape"],
     full: ["KeyF"],
     cheat: ["KeyG"],
     win: ["KeyN"],
@@ -2615,6 +2620,14 @@
   };
   var STICK = 0.4;
   var STICK_UP = 0.5;
+  var REST = 0.25;
+  var ARROWS_HAND = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "KeyX", "KeyC", "KeyV"];
+  var LETTERS_HAND = ["KeyW", "KeyA", "KeyS", "KeyD", "KeyJ", "KeyK", "KeyL", "KeyI"];
+  function moveLetters(layout, language) {
+    const written = ["KeyW", "KeyA", "KeyS", "KeyD"].map((code) => layout?.get(code));
+    if (written.every((k) => typeof k === "string" && k.length === 1)) return written.map((k) => k.toUpperCase()).join(" ");
+    return /^fr(-(FR|BE))?$/i.test(language) ? "Z Q S D" : "W A S D";
+  }
   var REPEAT_AFTER = 450;
   var REPEAT_EVERY = 110;
   var DIRECTIONS = ["up", "down", "left", "right"];
@@ -2626,6 +2639,8 @@
         const e = event;
         this.keys.add(e.code);
         if (!e.repeat) this.taps.add(e.code);
+        if (LETTERS_HAND.includes(e.code)) this.right = true;
+        else if (ARROWS_HAND.includes(e.code)) this.right = false;
         if (typeof e.key === "string" && e.key && (!e.repeat || e.key === "Backspace" || e.key.startsWith("Arrow"))) this.typed.push(e.key);
         if ((e.code.startsWith("Arrow") || e.code === "Space") && e.preventDefault) e.preventDefault();
       });
@@ -2647,6 +2662,14 @@
     typed = [];
     pad = false;
     // the gamepad was the last thing touched, not the keyboard
+    right = false;
+    // the last key of a hand was one of the letters'
+    /** Whether the hero is moved with the letters, and so struck with J K L I, rather than with the arrows and X C V: the hints speak of the keys in use. */
+    get letters() {
+      return this.right;
+    }
+    rested = [];
+    // what of each gamepad has been seen at rest
     /** Whether the gamepad, rather than the keyboard, was used last: the hints speak of its buttons. */
     get usingPad() {
       return this.pad;
@@ -2659,9 +2682,25 @@
       const key = (name2) => KEYS[name2].some((code) => this.keys.has(code) || this.taps.has(code));
       const now = { left: key("left"), right: key("right"), up: key("up"), down: key("down"), jump: key("jump"), attack: key("attack"), guard: key("guard"), special: key("special"), restart: key("restart"), music: key("music"), pause: key("pause"), full: key("full"), cheat: key("cheat"), win: key("win"), view: key("view"), options: key("options") };
       const padNow = { up: false, down: false, left: false, right: false, confirm: false, back: false, finish: false, options: false, select: false };
-      for (const pad of this.pads()) {
-        if (!pad || !pad.connected) continue;
-        const b = (i) => !!pad.buttons[i]?.pressed, ax = pad.axes[0] ?? 0, ay = pad.axes[1] ?? 0;
+      const pads = this.pads();
+      this.rested.length = pads.length;
+      for (let n = 0; n < pads.length; n++) {
+        const pad = pads[n];
+        if (!pad || !pad.connected) {
+          this.rested[n] = void 0;
+          continue;
+        }
+        const seen = this.rested[n] ??= { axes: [], buttons: [] };
+        const axis = (i) => {
+          const v = pad.axes[i] ?? 0;
+          if (Math.abs(v) < REST) seen.axes[i] = true;
+          return seen.axes[i] ? v : 0;
+        };
+        pad.buttons.forEach((button, i) => {
+          if (!button.pressed) seen.buttons[i] = true;
+        });
+        const known = pad.mapping !== "";
+        const b = (i) => !!pad.buttons[i]?.pressed && (known || !!seen.buttons[i]), ax = axis(0), ay = axis(1);
         padNow.up ||= ay < -STICK_UP || b(12);
         padNow.down ||= ay > STICK_UP || b(13);
         padNow.left ||= ax < -STICK || b(14);
@@ -3846,6 +3885,8 @@
     door = null;
     state = "play";
     clock = 0;
+    /** Set by who starts the level: it stands still, its clock too, until the hero's first move, so that one begins when one is ready. */
+    waiting = false;
     hitStop = 0;
     shake = 0;
     slow = 0;
@@ -3929,6 +3970,11 @@
     }
     /** Advances by one STEP and returns what happened since the last call. */
     step(controls) {
+      if (this.waiting) {
+        const c = controls;
+        if (!(c.x !== 0 || c.up || c.down || c.jump || c.jumpPressed || c.attackPressed || c.guard || c.specialPressed)) return [];
+        this.waiting = false;
+      }
       if (this.hitStop > 0) this.hitStop -= STEP;
       else {
         this.slow = Math.max(0, this.slow - STEP);
@@ -8774,7 +8820,7 @@ void main() {
   var DOWN3 = 13;
   var LEFT2 = 14;
   var RIGHT2 = 15;
-  var REST = 0.2;
+  var REST2 = 0.2;
   var SIDEWAYS = 0.5;
   var STEEP = 0.9;
   var REACH = 1.3;
@@ -8783,7 +8829,7 @@ void main() {
     for (const f of fingers) {
       if (f.on === "pad") {
         const dx = f.x - layout.pad.x, dy = f.y - layout.pad.y;
-        if (Math.hypot(dx, dy) < layout.pad.r * REST) continue;
+        if (Math.hypot(dx, dy) < layout.pad.r * REST2) continue;
         if (Math.abs(dx) > Math.abs(dy) * SIDEWAYS) down[dx > 0 ? RIGHT2 : LEFT2] = true;
         if (Math.abs(dy) > Math.abs(dx) * STEEP) down[dy > 0 ? DOWN3 : UP4] = true;
         continue;
@@ -9499,6 +9545,11 @@ html.touch #touch { display:block; }
   }
   var IDLE = 25;
   var DEMO_LENGTH = 40;
+  keyboard.letters = moveLetters(null, navigator.language);
+  navigator.keyboard?.getLayoutMap?.().then((layout) => {
+    keyboard.letters = moveLetters(layout, navigator.language);
+  }).catch(() => {
+  });
   function run(assets, levels) {
     const asked = firstLevel(location.search, levels.length);
     const place = levels[titleLevel(levels)];
@@ -9511,6 +9562,7 @@ html.touch #touch { display:block; }
     let world = null, stage = null;
     let recorder = new Recorder();
     let last = 0, bank = 0, clock = 0, paused = false;
+    let letGo = false;
     const trial = testMode(location.search);
     const board = new Board(trial ? apart(browserStore()) : browserStore());
     if (trial) seedBoard(board, ["run", ...levels.map((l) => l.settings.name)]);
@@ -9608,6 +9660,8 @@ html.touch #touch { display:block; }
       paused = false;
       sound.hush(false);
       bank = 0;
+      world.waiting = !demo;
+      letGo = false;
     };
     const show = (s) => {
       if (s === "credits") {
@@ -9763,6 +9817,10 @@ html.touch #touch { display:block; }
         else start(next);
         return;
       }
+      if (w.waiting && !letGo) {
+        if (c.x === 0 && !c.up && !c.down && !c.jump && !c.guard) letGo = true;
+        Object.assign(c, { x: 0, up: false, down: false, jump: false, guard: false, jumpPressed: false, attackPressed: false, specialPressed: false });
+      }
       if (!paused) {
         const rate = w.slow > 0 && w.hitStop <= 0 ? SLOW_RATE : 1;
         const due = stepsFor(elapsed * rate, bank);
@@ -9786,12 +9844,12 @@ html.touch #touch { display:block; }
       }
       st.collisions = collisions;
       st.pauseAt = pauseMenu.line;
-      if (hint && !paused) {
+      if (hint && !paused && !w.waiting) {
         hint.t += elapsed;
         if (hint.t > HINT_TIME) hint = null;
       }
       if (!hint && !paused && scene === "play" && settings.hints) {
-        const h = hintFor(w, hintsSeen, touch?.active ? "touch" : input.usingPad);
+        const h = hintFor(w, hintsSeen, touch?.active ? "touch" : input.usingPad ? "pad" : input.letters ? "letters" : "keys");
         if (h) {
           hintsSeen.add(h.key);
           hint = { text: h.text, t: 0 };

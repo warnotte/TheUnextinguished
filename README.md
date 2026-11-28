@@ -31,7 +31,7 @@ seconds, the hero out of harm, as the arcade machines did; any key or button bri
 | Strike | X or Ctrl, or J | X or B |
 | Guard | C or Shift, or L, or hold ↓ | LB or RB, or hold ↓ |
 | Flaming charge | V or I; or ↓, then → (or ←), then strike | Y; or ↓, then → (or ←), then strike |
-| Pause: go on, the options, or back to the title | P | Select |
+| Pause: go on, the options, or back to the title | P or Escape | Select |
 | Restart | R or Enter | Start |
 | Music on / off | M | |
 | Full screen | F, or a double click on the picture | |
@@ -39,7 +39,16 @@ seconds, the hero out of harm, as the arcade machines did; any key or button bri
 | What collides (H again to hide it) | H | |
 | Cheat: the monk cannot be harmed (G again to stop) | G | |
 
-J, K, L and I are the same moves under the right hand, for whoever moves with Q, Z, S and D.
+J, K, L and I are the same moves under the right hand, for whoever moves with Q, Z, S and D. The title shows
+both hands, with the letters as they are written on the keyboard in use, and the hints speak of the hand that
+plays. In full screen, Escape also leaves the full screen: the browser keeps that key for itself.
+
+A level waits: nothing moves in it, and its clock stands still, until the hero's first move (MOVE WHEN YOU ARE
+READY). A key still held from before does not count; a new one does.
+
+A gamepad's stick is believed once it has been seen at rest. The throttle of a flight stick, its pedals or a
+wheel, which the browser also hands over as gamepads and which rest at the end of their travel, can so stay
+plugged in.
 
 On a phone or a tablet the controls are on the glass: a cross under the left thumb; JUMP, STRIKE, GUARD and
 CHARGE under the right one; a small button for the pause (the options, on the title) and one for the full

@@ -130,12 +130,15 @@ function panel(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: 
 
 const blink = (t: number): boolean => t % 1.1 < 0.8;
 
-const CONTROLS: [string, string, string][] = [
-  ['MOVE', 'ARROWS', 'STICK'],
-  ['JUMP', 'SPACE', 'A'],
-  ['STRIKE', 'X', 'X'],
-  ['GUARD', 'C', 'LB'],
-  ['CHARGE', 'V', 'Y'],
+/** What is written on the four keys that move the hero, on this keyboard; the game says so once it knows. */
+export const keyboard = { letters: 'W A S D' };
+// What each move is done with: the arrows and the left hand; or the letters and the right hand; or a gamepad.
+const CONTROLS: [string, string, string, string][] = [
+  ['MOVE', 'ARROWS', '', 'STICK'],
+  ['JUMP', 'SPACE', 'K', 'A'],
+  ['STRIKE', 'X', 'J', 'X'],
+  ['GUARD', 'C', 'L', 'LB'],
+  ['CHARGE', 'V', 'I', 'Y'],
 ];
 
 /** The title: the controls, or a table of the board (`page`), in turn; or the options, while they are open. */
@@ -157,11 +160,11 @@ export function drawTitle(g: CanvasRenderingContext2D, t: number, page: { title:
   if (page) panel(g, px, py, pw, 136);
   if (page && page !== 'controls') drawTable(g, page.title, page.entries, px, py, pw);
   else if (page === 'controls') {
-  const col = [px + 24, px + 128, px + 228];
-  text(g, 'KEYBOARD', col[1], py + 12, GOLD); text(g, 'GAMEPAD', col[2], py + 12, GOLD);
-  CONTROLS.forEach(([what, key, pad], i) => {
+  const col = [px + 16, px + 92, px + 168, px + 252];
+  text(g, 'KEYBOARD', col[1], py + 12, GOLD); text(g, 'OR', col[2], py + 12, GOLD); text(g, 'GAMEPAD', col[3], py + 12, GOLD);
+  CONTROLS.forEach(([what, key, other, pad], i) => {
     const y = py + 32 + i * 16;
-    text(g, what, col[0], y, DIM); text(g, key, col[1], y, PALE); text(g, pad, col[2], y, PALE);
+    text(g, what, col[0], y, DIM); text(g, key, col[1], y, PALE); text(g, other || keyboard.letters, col[2], y, PALE); text(g, pad, col[3], y, PALE);
   });
   centered(g, 'THE CHARGE COSTS AN EMBER', py + 116, DIM);
   }

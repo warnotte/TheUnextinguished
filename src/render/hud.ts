@@ -51,7 +51,7 @@ export class Hud {
   }
 
   update(dt: number): void {
-    this.banner = Math.max(0, this.banner - dt);
+    if (!this.world.waiting) this.banner = Math.max(0, this.banner - dt);        // the opening words stay while the level waits
     this.finish = Math.max(0, this.finish - dt);
     const foe = this.rival();
     if (foe !== this.foe) { this.foe = foe; this.foeLag = foe ? foe.hp : 0; }
@@ -147,6 +147,8 @@ export class Hud {
       // In the room of the demon the words stand lower: the bell above must be seen as it tolls.
       const top = w.boss ? 188 : 40;
       this.opening.forEach((line, i) => centered(g, line, top + i * 16, i === 0 ? '#ffe27a' : '#e2d8f0'));
+      // The level waits for the hero's first move: said under the opening words, and it blinks.
+      if (w.waiting && t % 1.1 < 0.8) centered(g, 'MOVE WHEN YOU ARE READY', top + this.opening.length * 16 + 10, '#ff9a3c');
     } else if (w.state === 'play' && w.doorOpen && w.door && Math.floor(t * 2) % 2) centered(g, 'THE DOOR IS OPEN', 40, '#ffe27a');
 
     const panel = (lines: [string, string, number?][]) => {
