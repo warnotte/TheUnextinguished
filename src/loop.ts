@@ -3,8 +3,12 @@
 import { VIEW_H, VIEW_W } from './render/camera';
 import { STEP } from './sim/world';
 
-/** However long a frame took (a hidden tab, an alt-tab), the world never advances more than this. */
-export const MAX_FRAME = 0.05;
+/**
+ * However long a frame took (a hidden tab, an alt-tab), the world never advances more than this. A tenth of a
+ * second: down to ten frames a second a slow machine still plays the game at its true speed, in jerks; a
+ * shorter limit would play it slowly instead.
+ */
+export const MAX_FRAME = 0.1;
 
 /** How fast time passes while the world asks for slow motion. */
 export const SLOW_RATE = 0.35;

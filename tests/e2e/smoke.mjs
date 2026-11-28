@@ -414,6 +414,7 @@ check('and writes it on a board apart, the real one left alone', apartBoards.tri
 
 // On a phone: no keyboard. A cross and buttons lie over the picture, and the game is played with the fingers, several
 // at once. The fingers are real ones as far as the browser can tell: touches sent to it, not calls into the page.
+check('a computer that keeps up keeps the whole picture, and starts in the normal mode', await game(() => __game.detail === 2), String(await game(() => __game.detail)));
 check('on a computer no touch control is shown', await game(() => !document.documentElement.classList.contains('touch') && getComputedStyle(document.getElementById('touch')).display === 'none'));
 {
   const phone = await browser.newContext({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
@@ -433,6 +434,7 @@ check('on a computer no touch control is shown', await game(() => !document.docu
   check('on a phone the touch controls are shown, and the picture alone, whole, with them', shown.touch && shown.pad && shown.help === 'none' && shown.canvas.width <= shown.view[0] + 0.5 && shown.canvas.height <= shown.view[1] + 0.5 && shown.canvas.width > shown.view[0] * 0.6, JSON.stringify(shown));
   const big = await at('#touch .jump');
   check('its buttons are the size of a thumb', big.w >= 56 && (await at('#touch .strike')).w >= 50 && (await at('#touch .pad')).w >= 110, String(big.w));
+  check('a first game by touch starts in the easy mode', await p.evaluate(() => __game.settings.difficulty === 'easy'));
   check('on the title the buttons say OK and BACK', JSON.stringify(await words()) === JSON.stringify(['OK', 'BACK', '', '']), JSON.stringify(await words()));
 
   await tap('#touch .jump');
@@ -483,6 +485,14 @@ check('on a computer no touch control is shown', await game(() => !document.docu
   await tap('#touch .jump');
   await p.waitForTimeout(300);
   check('the cross and OK work the menu of the pause: back to the title', await p.evaluate(() => __game.scene === 'title'));
+  // A phone that struggles: its processor held back eight times while a level plays. The game lightens its picture by itself.
+  const whole = await p.evaluate(() => __game.detail);
+  await p.evaluate(() => __game.start(0, true));
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 8 });
+  await p.waitForFunction(() => __game.detail < 2, null, { timeout: 20000 }).catch(() => {});
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+  check('on a phone that struggles, the game lightens its picture by itself', whole === 2 && await p.evaluate(() => __game.detail < 2), JSON.stringify([whole, await p.evaluate(() => __game.detail)]));
+  await fingers('touchStart', [{ ...jump, id: 6 }]); await p.waitForTimeout(120); await fingers('touchEnd', []); await p.waitForTimeout(300);          // a touch ends the demo
   check('the page did not scroll or grow under the fingers', await p.evaluate(() => scrollY === 0 && scrollX === 0 && document.documentElement.scrollHeight <= innerHeight + 1));
   await p.screenshot({ path: 'tests/e2e/out/touch-landscape.png' });
 

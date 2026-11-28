@@ -7,7 +7,7 @@
   var MIDDLE = 7;
   var DEFAULT_OPTIONS = Object.freeze({ music: MIDDLE, sounds: MIDDLE, blood: "red", difficulty: "normal", hints: true, screen: "sharp" });
   var KEY = "unextinguished.options";
-  function loadOptions(store) {
+  function loadOptions(store, touch2 = false) {
     let kept = null;
     try {
       kept = JSON.parse(store.get(KEY) ?? "null");
@@ -20,7 +20,7 @@
       music: level(o.music, DEFAULT_OPTIONS.music),
       sounds: level(o.sounds, DEFAULT_OPTIONS.sounds),
       blood: o.blood === "ash" || o.blood === "red" ? o.blood : DEFAULT_OPTIONS.blood,
-      difficulty: o.difficulty === "easy" || o.difficulty === "normal" ? o.difficulty : DEFAULT_OPTIONS.difficulty,
+      difficulty: o.difficulty === "easy" || o.difficulty === "normal" ? o.difficulty : touch2 ? "easy" : DEFAULT_OPTIONS.difficulty,
       hints: typeof o.hints === "boolean" ? o.hints : DEFAULT_OPTIONS.hints,
       // An earlier game kept only whether the screen was an old tube: a yes or a no.
       screen: SCREENS.includes(o.screen) ? o.screen : o.crt === true ? "tube" : DEFAULT_OPTIONS.screen
@@ -4777,7 +4777,7 @@
   };
 
   // src/loop.ts
-  var MAX_FRAME = 0.05;
+  var MAX_FRAME = 0.1;
   var SLOW_RATE = 0.35;
   function stepsFor(elapsedSeconds, bank) {
     const time = bank + Math.max(0, Math.min(MAX_FRAME, elapsedSeconds));
@@ -4936,6 +4936,17 @@
       return found;
     };
     return { image: (key) => get(images, key, "picture"), sheet: (name2) => get(sheets, name2, "sheet") };
+  }
+
+  // src/render/detail.ts
+  var FULL = 2;
+  var BARE = 0;
+  var detail = { level: FULL };
+  var WORK = 9;
+  var BETWEEN = 24;
+  function nextDetail(level, seen) {
+    const struggling = seen.work > WORK || seen.touch && seen.between > BETWEEN;
+    return struggling ? Math.max(BARE, level - 1) : level;
   }
 
   // src/render/ash.ts
@@ -5912,6 +5923,7 @@
   var MARGIN2 = 16;
   var RES = 2;
   var FALL2 = [0, 0.08, 0.18, 0.3, 0.45, 0.6, 0.75, 0.88, 1];
+  var soft = (px) => detail.level >= FULL ? `blur(${px}px)` : "none";
   var SOFT = 1.5;
   var WASH = 0.3;
   var COOL_WASH = 0.04;
@@ -6102,7 +6114,7 @@
         one.drawImage(m.canvas, 0, 0);
         m.setTransform(1, 0, 0, 1, 0, 0);
         m.globalCompositeOperation = "source-over";
-        m.filter = `blur(${SOFT}px)`;
+        m.filter = soft(SOFT);
         m.drawImage(this.one, 0, 0);
         m.filter = "none";
       };
@@ -6122,9 +6134,9 @@
       q.drawImage(this.map, 0, 0);
       q.drawImage(this.cool, 0, 0);
       q.globalCompositeOperation = "source-over";
-      q.filter = `blur(${SOFT}px)`;
+      q.filter = soft(SOFT);
       toMap(q);
-      for (const c of casters) {
+      for (const c of detail.level > BARE ? casters : []) {
         const lamp = keyLight(this.shown.filter((s2) => s2.light !== c.own && inPolygon(s2.poly, c.x, c.y)).map((s2) => s2.light), c.x, c.y);
         const s = lamp && shadowOf(lamp, c.x, c.y);
         if (!lamp || !s) continue;
@@ -6148,7 +6160,7 @@
       const ak = this.air.getContext("2d");
       ak.clearRect(0, 0, w, h);
       ak.globalCompositeOperation = "source-over";
-      ak.filter = `blur(${12 / RES}px)`;
+      ak.filter = soft(12 / RES);
       ak.drawImage(this.one, 0, 0);
       ak.filter = "none";
       this.raw ??= Object.assign(document.createElement("canvas"), { width: VIEW_W, height: VIEW_H });
@@ -6260,10 +6272,10 @@
     const pic = Object.assign(document.createElement("canvas"), { width: PW, height: PH }), pk = pic.getContext("2d");
     pk.drawImage(moon, 0, 0);
     pk.globalCompositeOperation = "destination-in";
-    const edge = pk.createLinearGradient(0, 0, PW, 0), soft = 80 / PW;
+    const edge = pk.createLinearGradient(0, 0, PW, 0), soft2 = 80 / PW;
     edge.addColorStop(0, "rgba(0,0,0,0)");
-    edge.addColorStop(soft, "rgba(0,0,0,1)");
-    edge.addColorStop(1 - soft, "rgba(0,0,0,1)");
+    edge.addColorStop(soft2, "rgba(0,0,0,1)");
+    edge.addColorStop(1 - soft2, "rgba(0,0,0,1)");
     edge.addColorStop(1, "rgba(0,0,0,0)");
     pk.fillStyle = edge;
     pk.fillRect(0, 0, PW, PH);
@@ -6983,7 +6995,7 @@
       }
       if (!this.ash) this.drawPools(g2, t, cx);
       g2.setTransform(1, 0, 0, 1, 0, 0);
-      this.lights.haze(g2);
+      if (detail.level > BARE) this.lights.haze(g2);
       g2.translate(-cx, -cy);
       this.drawAir(g2, t);
       g2.setTransform(1, 0, 0, 1, 0, 0);
@@ -6998,7 +7010,7 @@
         g2.fillRect(0, 0, VIEW_W, VIEW_H);
         g2.restore();
       }
-      this.grade.glow(g2);
+      if (detail.level >= FULL) this.grade.glow(g2);
       this.closeIn(g2, cx, cy);
       this.grade.vignette(g2);
       if (!this.ash) this.drawLens(g2);
@@ -7139,7 +7151,7 @@
       g2.save();
       g2.setTransform(1, 0, 0, 1, 0, 0);
       g2.globalCompositeOperation = "lighter";
-      g2.filter = "blur(1px)";
+      g2.filter = detail.level >= FULL ? "blur(1px)" : "none";
       g2.drawImage(this.flashSheet, 0, 0);
       g2.restore();
     }
@@ -9368,7 +9380,7 @@ html.touch #touch { display:block; }
     let naming = null;
     let endLines = [], endNote = null;
     const store = browserStore();
-    let settings = loadOptions(store);
+    let settings = loadOptions(store, !!touch?.active);
     let options = null;
     const pauseMenu = new PauseMenu();
     const hintsSeen = /* @__PURE__ */ new Set();
@@ -9506,6 +9518,8 @@ html.touch #touch { display:block; }
       return world;
     }, get scene() {
       return scene;
+    }, get detail() {
+      return detail.level;
     }, get paused() {
       return paused;
     }, get level() {
@@ -9642,9 +9656,21 @@ html.touch #touch { display:block; }
       tube.draw();
       if (!tube.ok) screenAs(settings.screen);
     };
+    let watched = { frames: 0, between: 0, work: 0, warm: false }, lastWork = 0;
     const frame = (now) => {
       const elapsed = (now - last) / 1e3 || 0;
       last = now;
+      if (scene !== "title" && !paused && !options && elapsed > 0 && elapsed < 0.5) {
+        watched.frames++;
+        watched.between += elapsed * 1e3;
+        watched.work += lastWork;
+        if (watched.frames >= 90) {
+          const seen = { work: watched.work / watched.frames, between: watched.between / watched.frames, touch: !!touch?.active };
+          if (watched.warm) detail.level = nextDetail(detail.level, seen);
+          watched = { frames: 0, between: 0, work: 0, warm: true };
+        }
+      } else watched = { frames: 0, between: 0, work: 0, warm: false };
+      const began = performance.now();
       touch?.setMode(naming ? "name" : options || paused || scene !== "play" || world?.state !== "play" ? "menu" : "play");
       const c = input.read();
       if (c.any) sound.unlock();
@@ -9711,6 +9737,7 @@ html.touch #touch { display:block; }
           play(world, stage, { ...c, ...bot, restartPressed: false, pausePressed: false, winPressed: false }, elapsed);
           if (demoT > DEMO_LENGTH || world.state !== "play") show("title");
           glaze();
+          lastWork = performance.now() - began;
           requestAnimationFrame(frame);
           return;
         }
@@ -9723,6 +9750,7 @@ html.touch #touch { display:block; }
       if (scene === "play" && world && stage) play(world, stage, c, elapsed);
       else showScene(c, elapsed);
       glaze();
+      lastWork = performance.now() - began;
       requestAnimationFrame(frame);
     };
     requestAnimationFrame(frame);

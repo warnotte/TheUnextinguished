@@ -1,6 +1,7 @@
 // The stage: everything that is seen of a world. It keeps what only the eye needs (effects in
 // flight, particles, the camera) and draws a frame, plane by plane, through the camera.
 
+import { BARE, detail, FULL } from './detail';
 import { EFFECTS, effectDuration, KINDS, SHEETS, STRIPS } from '../level/kinds';
 import { GHOST, SKULL } from '../sim/creatures';
 import { DEMON, type Demon, SKELETON } from '../sim/demon';
@@ -390,7 +391,7 @@ export class Stage {
     }
     if (!this.ash) this.drawPools(g, t, cx);
     g.setTransform(1, 0, 0, 1, 0, 0);
-    this.lights.haze(g);
+    if (detail.level > BARE) this.lights.haze(g);
 
     g.translate(-cx, -cy);
     this.drawAir(g, t);
@@ -404,7 +405,7 @@ export class Stage {
       g.fillStyle = `rgba(120,130,205,${LIGHTNING.everywhere * this.storm.glow})`; g.fillRect(0, 0, VIEW_W, VIEW_H);
       g.restore();
     }
-    this.grade.glow(g);
+    if (detail.level >= FULL) this.grade.glow(g);         // its filters cost a phone dear
     this.closeIn(g, cx, cy);
     this.grade.vignette(g);
     if (!this.ash) this.drawLens(g);
@@ -535,7 +536,7 @@ export class Stage {
       k.globalAlpha = LIGHTNING.dark; c.draw(k);
       k.restore();
     }
-    g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'lighter'; g.filter = 'blur(1px)';
+    g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'lighter'; g.filter = detail.level >= FULL ? 'blur(1px)' : 'none';
     g.drawImage(this.flashSheet, 0, 0);
     g.restore();
   }

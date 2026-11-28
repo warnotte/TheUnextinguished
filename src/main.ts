@@ -20,6 +20,7 @@ import { Stage } from './render/frame';
 import { centered } from './render/text';
 import { Tube } from './render/tube';
 import { TouchPad } from './touch';
+import { detail, nextDetail } from './render/detail';
 import { drawOverture, overtureSounds } from './render/overture';
 import { Storm } from './render/storm';
 import { drawCredits, drawEnd, drawOptions, drawTitle } from './render/title';
@@ -113,7 +114,7 @@ function run(assets: Assets, levels: Level[]): void {
   let endLines: string[] = [], endNote: string | null = null;
   // The options: kept in the browser (the trial mode has no options of its own); the screen, while it is open.
   const store = browserStore();
-  let settings: Options = loadOptions(store);
+  let settings: Options = loadOptions(store, !!touch?.active);
   let options: OptionsMenu | null = null;
   const pauseMenu = new PauseMenu();
   // The hints: each once in a run, one at a time.
@@ -202,7 +203,7 @@ function run(assets: Assets, levels: Level[]): void {
   };
   const startDemo = (): void => { if (demoLevels.length) start(demoLevels[demoTurn++ % demoLevels.length], true); idleT = 0; };
   if (asked === null) show('title'); else { fromTitle = false; start(asked); }
-  (window as any).__game = { get titleStorm() { return titleStorm; }, get hints() { return [...hintsSeen]; }, demo: startDemo, get pauseAt() { return pauseMenu.line; }, get reached() { return reached; }, get startAt() { return startAt; }, get options() { return options; }, get settings() { return settings; }, get world() { return world; }, get scene() { return scene; }, get paused() { return paused; }, get level() { return index; }, get run() { return tally; }, get stage() { return stage; }, get naming() { return naming; }, board, scenery, sound, start };
+  (window as any).__game = { get titleStorm() { return titleStorm; }, get hints() { return [...hintsSeen]; }, demo: startDemo, get pauseAt() { return pauseMenu.line; }, get reached() { return reached; }, get startAt() { return startAt; }, get options() { return options; }, get settings() { return settings; }, get world() { return world; }, get scene() { return scene; }, get detail() { return detail.level; }, get paused() { return paused; }, get level() { return index; }, get run() { return tally; }, get stage() { return stage; }, get naming() { return naming; }, board, scenery, sound, start };
 
   // The title and the end: the place lives on, nobody plays in it.
   const showScene = (c: Frame, elapsed: number): void => {
@@ -301,9 +302,21 @@ function run(assets: Assets, levels: Level[]): void {
     tube.draw();
     if (!tube.ok) screenAs(settings.screen);
   };
+  let watched = { frames: 0, between: 0, work: 0, warm: false }, lastWork = 0;       // how the last frames went, for the detail
   const frame = (now: number): void => {
     const elapsed = (now - last) / 1000 || 0;
     last = now;
+    // A machine that struggles gets a lighter picture: looked at over a second and a half of play, never while
+    // the game waits (a pause, a menu), and not in the first second of a level, when everything is being made.
+    if (scene !== 'title' && !paused && !options && elapsed > 0 && elapsed < 0.5) {
+      watched.frames++; watched.between += elapsed * 1000; watched.work += lastWork;
+      if (watched.frames >= 90) {
+        const seen = { work: watched.work / watched.frames, between: watched.between / watched.frames, touch: !!touch?.active };
+        if (watched.warm) detail.level = nextDetail(detail.level, seen);
+        watched = { frames: 0, between: 0, work: 0, warm: true };
+      }
+    } else watched = { frames: 0, between: 0, work: 0, warm: false };
+    const began = performance.now();
     // The buttons on the glass say what they do now: the game's four; OK and BACK in a menu; END too while a name is given.
     touch?.setMode(naming ? 'name' : options || paused || scene !== 'play' || world?.state !== 'play' ? 'menu' : 'play');
     const c = input.read();
@@ -355,7 +368,7 @@ function run(assets: Assets, levels: Level[]): void {
         play(world, stage, { ...c, ...bot, restartPressed: false, pausePressed: false, winPressed: false }, elapsed);
         if (demoT > DEMO_LENGTH || world.state !== 'play') show('title');
         glaze();
-        requestAnimationFrame(frame);
+        lastWork = performance.now() - began; requestAnimationFrame(frame);
         return;
       }
     }
@@ -368,7 +381,7 @@ function run(assets: Assets, levels: Level[]): void {
     if (scene === 'play' && world && stage) play(world, stage, c, elapsed);
     else showScene(c, elapsed);
     glaze();
-    requestAnimationFrame(frame);
+    lastWork = performance.now() - began; requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
 }

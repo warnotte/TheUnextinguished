@@ -43,6 +43,10 @@ screen. Every finger counts, so that one runs, jumps and strikes at once, and a 
 or from one button to the next without lifting. In a menu the buttons say OK and BACK, and END while a name
 is given. They show themselves on a screen that is touched, and a key hides them; the hints speak in their
 words. Held upright, the phone shows the picture at its top, as wide as it is, and the controls under it.
+A first game by touch starts in the EASY mode. A machine that struggles (a phone, as a rule) gets a lighter
+picture by itself (`src/render/detail.ts`): first the browser's filters go, the soft edge of the shadows and the
+glow of what is bright; then, if that is not enough, the shadows the bodies cast and the light that hangs in the
+air. And a slow frame is caught up, not played slowly: the game keeps its true speed down to ten frames a second.
 
 The pause is a small menu: going on comes first, then the options, then back to the title (so that
 the next player can take the gamepad); up and down choose, jump goes; P, Select or Escape go on at once.

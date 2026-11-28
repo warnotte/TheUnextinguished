@@ -7,6 +7,7 @@
 // glows. The moon and the flashes of lightning are cool: they light, and never burn. The maps are
 // drawn at half the size of the picture, softened once, and laid on it smoothly enlarged.
 
+import { BARE, detail, FULL } from './detail';
 import { KINDS } from '../level/kinds';
 import type { Level } from '../level/tiled';
 import { type Grid, TILE } from '../sim/grid';
@@ -138,6 +139,8 @@ const MARGIN = 16;        // px of map kept round the view, so that the blur doe
 const RES = 2;            // the maps of the light are this many times smaller than the picture: they are soft anyway, and so cost less
 // How a lamp's light falls from the lamp (0) to its radius (1), sampled there: smoothly, as (1 - d²)².
 const FALL = [0, 0.08, 0.18, 0.3, 0.45, 0.6, 0.75, 0.88, 1];
+/** A blur of so many px, where the detail of the picture allows a browser's filters; none otherwise. */
+const soft = (px: number): string => (detail.level >= FULL ? `blur(${px}px)` : 'none');
 const SOFT = 1.5;         // px of blur on the maps (twice that on the picture): the penumbra of every shadow
 const WASH = 0.3;         // how much a lamp of fire adds of its own colour round it, however dark the stone: the air glows
 const COOL_WASH = 0.04;   // the same, for the cool lamps: the moon in the air round a window
@@ -296,7 +299,7 @@ export class LightSheet {
       one.setTransform(1, 0, 0, 1, 0, 0); one.globalCompositeOperation = 'source-over'; one.globalAlpha = 1;
       one.clearRect(0, 0, w, h); one.drawImage(m.canvas, 0, 0);
       m.setTransform(1, 0, 0, 1, 0, 0); m.globalCompositeOperation = 'source-over';
-      m.filter = `blur(${SOFT}px)`; m.drawImage(this.one!, 0, 0); m.filter = 'none';
+      m.filter = soft(SOFT); m.drawImage(this.one!, 0, 0); m.filter = 'none';
     };
     soften(k); soften(cool);
 
@@ -314,9 +317,9 @@ export class LightSheet {
     q.drawImage(this.cool, 0, 0);
     // The shadow a body casts from the lamp that lights it most is deeper: it dims the ambient light too.
     q.globalCompositeOperation = 'source-over';
-    q.filter = `blur(${SOFT}px)`;
+    q.filter = soft(SOFT);
     toMap(q);
-    for (const c of casters) {
+    for (const c of detail.level > BARE ? casters : []) {
       const lamp = keyLight(this.shown.filter(s => s.light !== c.own && inPolygon(s.poly, c.x, c.y)).map(s => s.light), c.x, c.y);
       const s = lamp && shadowOf(lamp, c.x, c.y);
       if (!lamp || !s) continue;
@@ -338,7 +341,7 @@ export class LightSheet {
     one.drawImage(this.map, 0, 0); one.globalCompositeOperation = 'lighter'; one.drawImage(this.cool, 0, 0);
     const ak = this.air.getContext('2d')!;
     ak.clearRect(0, 0, w, h);
-    ak.globalCompositeOperation = 'source-over'; ak.filter = `blur(${12 / RES}px)`; ak.drawImage(this.one, 0, 0); ak.filter = 'none';
+    ak.globalCompositeOperation = 'source-over'; ak.filter = soft(12 / RES); ak.drawImage(this.one, 0, 0); ak.filter = 'none';
 
     // Close to a lamp of fire the stone is lit past its own colour: the picture as it was,
     // multiplied by the hot lamps, is laid on once more. It keeps the grain of the stone where a

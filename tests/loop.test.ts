@@ -13,8 +13,8 @@ describe('the loop', () => {
     expect(b.steps).toBe(1);
     expect(b.bank).toBeCloseTo(0.01 - 1 / 120, 6);
   });
-  it('never advances more than 0.05 s for one frame', () => {
-    expect(stepsFor(3, 0).steps).toBe(6);
+  it('never advances more than a tenth of a second for one frame', () => {
+    expect(stepsFor(3, 0).steps).toBe(12);
     expect(stepsFor(-1, 0).steps).toBe(0);
   });
 });

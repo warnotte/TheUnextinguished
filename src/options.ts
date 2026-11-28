@@ -21,8 +21,11 @@ export const DEFAULT_OPTIONS: Readonly<Options> = Object.freeze({ music: MIDDLE,
 
 const KEY = 'unextinguished.options';
 
-/** The options kept in the store; whatever cannot be read there is the default. */
-export function loadOptions(store: Store): Options {
+/**
+ * The options kept in the store; whatever cannot be read there is the default. On a screen that is touched
+ * (`touch`), a player who has chosen nothing yet starts in the easy mode: fingers on glass are not keys.
+ */
+export function loadOptions(store: Store, touch = false): Options {
   let kept: unknown = null;
   try { kept = JSON.parse(store.get(KEY) ?? 'null'); } catch { kept = null; }
   const o = (kept && typeof kept === 'object' ? kept : {}) as Record<string, unknown>;
@@ -32,7 +35,7 @@ export function loadOptions(store: Store): Options {
     music: level(o.music, DEFAULT_OPTIONS.music),
     sounds: level(o.sounds, DEFAULT_OPTIONS.sounds),
     blood: o.blood === 'ash' || o.blood === 'red' ? o.blood : DEFAULT_OPTIONS.blood,
-    difficulty: o.difficulty === 'easy' || o.difficulty === 'normal' ? o.difficulty : DEFAULT_OPTIONS.difficulty,
+    difficulty: o.difficulty === 'easy' || o.difficulty === 'normal' ? o.difficulty : touch ? 'easy' : DEFAULT_OPTIONS.difficulty,
     hints: typeof o.hints === 'boolean' ? o.hints : DEFAULT_OPTIONS.hints,
     // An earlier game kept only whether the screen was an old tube: a yes or a no.
     screen: SCREENS.includes(o.screen as Screen) ? (o.screen as Screen) : o.crt === true ? 'tube' : DEFAULT_OPTIONS.screen,
