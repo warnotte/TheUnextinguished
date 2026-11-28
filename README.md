@@ -194,8 +194,9 @@ end. The name given last is offered again. A level played with the cheat on does
 board. The title shows the board in turn with the controls. It is all kept in the browser.
 
 The best run of each level is kept too, pose by pose (`src/replay.ts`): the next time the level is played it
-is shown again beside the hero, a pale figure that does what he did then, so that he sees where he loses
-time. It takes no part in the game, and is seen in the dark. Poses are kept, not the keys pressed: what was
+is shown again beside the hero, as a small pale light that goes where he went then, so that he sees where he
+loses time. A light and not a figure: no one more on the screen, nothing that could be taken for a foe. It
+takes no part in the game, and is seen in the dark. Poses are kept, not the keys pressed: what was
 seen is seen again whatever the dice of the game do. BEST RUN, in the options, hides it.
 
 JUKEBOX, in the options, plays every tune of the game, each under the name of its place, and says at the foot

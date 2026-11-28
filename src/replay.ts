@@ -1,7 +1,7 @@
 // The race against one's own shade. The best run of a level is kept in the browser, pose by pose (where the
 // hero was, which of his pictures he wore, which way he faced), and the next time the level is played it is
-// shown again beside him, pale: he sees where he loses time. Poses are kept and not the keys pressed: what was
-// seen is seen again whatever the dice of the game do this time.
+// shown again beside him, as a small pale light that goes where he went: he sees where he loses time. Poses
+// are kept and not the keys pressed: what was seen is seen again whatever the dice of the game do this time.
 
 import type { Store } from './records';
 

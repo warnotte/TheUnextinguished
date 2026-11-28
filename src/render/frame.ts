@@ -1451,15 +1451,26 @@ export class Stage {
     return { x: h.x + h.w / 2, y: h.y + h.h, frame: Math.max(0, (MONK_FRAMES as readonly string[]).indexOf(this.monkFrame(h, t))), left: h.facing < 0 };
   }
 
-  // The shade of the best run of this level: the hero as he was then, at this moment of the level, pale. It is
-  // drawn after the light, so that it is seen in the dark too, and takes no part in the game.
+  // The best run of this level: a small pale light, at the height of the hero's chest, where he was then at this
+  // moment of the level, a short trail behind it. A light and not a figure: there is no one more on the screen,
+  // and nothing that could be taken for a foe. It is blue, as nothing else that glows here is (the embers are
+  // orange, the shades green). Drawn after the light, so that it is seen in the dark too; it takes no part in the game.
   private drawRival(g: CanvasRenderingContext2D): void {
     if (!this.rival || this.scenery || this.world.state !== 'play') return;
-    const p = poseAt(this.rival, this.world.clock);
+    const clock = this.world.clock, p = poseAt(this.rival, clock);
     if (!p) return;
     g.save();
-    g.globalAlpha = 0.3;
-    this.sprite(g, 'monkflash/' + MONK_FRAMES[p.frame % MONK_FRAMES.length], p.x, p.y, MONK_ANCHOR, p.left);
+    g.globalCompositeOperation = 'lighter';
+    for (let k = 3; k >= 1; k--) {
+      const was = poseAt(this.rival, clock - k * 0.07);
+      if (!was) continue;
+      g.fillStyle = `rgba(150,205,255,${(0.34 - k * 0.08).toFixed(2)})`;
+      g.fillRect(Math.round(was.x) - 1, Math.round(was.y) - 23, 2, 2);
+    }
+    const x = Math.round(p.x), y = Math.round(p.y) - 22, beat = 0.75 + 0.25 * Math.sin(clock * 7);
+    this.glow(g, x, y, 13, `rgba(150,205,255,${(0.6 * beat).toFixed(3)})`);
+    // Its heart: a small cross of five pixels.
+    g.fillStyle = 'rgba(225,242,255,0.95)'; g.fillRect(x - 1, y, 3, 1); g.fillRect(x, y - 1, 1, 3);
     g.restore();
   }
 

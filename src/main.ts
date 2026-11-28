@@ -180,8 +180,8 @@ function run(assets: Assets, levels: Level[]): void {
     stage.ash = ashen();
     recorder = new Recorder();
     stage.rival = settings.rival && !demo ? bestRun(store, level.settings.name) : null;
-    // Said once as the level begins, to who has hints: what the pale figure is.
-    hint = stage.rival && settings.hints ? { text: 'THE PALE ONE IS YOUR BEST RUN', t: 0 } : null;
+    // Said once as the level begins, to who has hints: what the small pale light is.
+    hint = stage.rival && settings.hints ? { text: 'THE PALE LIGHT IS YOUR BEST RUN', t: 0 } : null;
     if (demo) { world.invincible = true; levelCheated = true; stage.demo = true; mind = makeDemoMind(); demoT = 0; }
     if (!demo) sound.setMusic(level.settings.music, level.settings.intro);        // the demo is the title still: its tune plays on
     sound.setPlace({ rain: level.settings.rain, drips: level.settings.water > 0 });
