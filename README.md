@@ -1,7 +1,11 @@
 # The Unextinguished
 
 A pixel-art platform fighter for the browser: a monk crosses a gothic church at night and takes
-back its flames. Keyboard and gamepad.
+back its flames. Keyboard, gamepad, or the fingers on a phone.
+
+**[Play it in your browser](https://warnotte.github.io/TheUnextinguished/)**: free, nothing to install.
+
+![The title in a storm, a fight in the nave, the ossuary in the dark, the cemetery under its red moon](assets/preview.gif)
 
 This repository holds the engine and its levels. A level is a file; nothing of a level lives in
 the code. It is a duel game on ladders and walkways: collect the embers, reach the door, and fight
