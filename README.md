@@ -12,7 +12,9 @@ the code. It is a duel game on ladders and walkways: collect the embers, reach t
 what hunts you. Blows draw blood, which runs down the walls and stays on the floors, gathers in
 pools that shine while they are fresh, and follows the hero's feet for a few steps. A heavy blow
 sprays a fine mist of it at the screen, drops of a pixel or two that are gone in a second. In water it
-spreads into red clouds. For adults; the options turn the blood to ash for younger players.
+spreads into red clouds. The hero is kept in sight in all of it: he is not painted with the blood he spills
+(those he strikes are), no drop is drawn in front of him, and the pale light he carries picks him out of the
+dark. For adults; the options turn the blood to ash for younger players.
 
 ## Play
 
@@ -257,7 +259,7 @@ The rules of the work on the code (what goes where, the tests, the commits) are 
 |---|---|
 | `src/sim/` | The world, stepped 120 times a second, with no drawing: grid, movement, combat, the pursuers. Each step returns events (effects, sounds). |
 | `src/level/` | `tiled.ts` reads a Tiled map; `kinds.ts` is the registry of everything a level can ask for, and of every picture, sheet and effect. |
-| `src/render/` | Camera, the fixed backdrop painted from the grid and the objects, the light (`lighting.ts`, `shading.ts`), blood (`blood.ts`, `lens.ts`), the sky and the storm (`sky.ts`, `storm.ts`), the words over the picture (`hud.ts`, `title.ts`), the frame. |
+| `src/render/` | Camera, the fixed backdrop painted from the grid and the objects, the light (`lighting.ts`, `shading.ts`), blood (`blood.ts`, `lens.ts`), the hero kept in sight in it (`sight.ts`), the sky and the storm (`sky.ts`, `storm.ts`), the words over the picture (`hud.ts`, `title.ts`), the frame. |
 | `src/campaign.ts` | The run of the levels: the title, which level comes after a win, the end and its tally, the words on the way. |
 | `src/input.ts`, `src/touch.ts`, `src/audio.ts`, `src/loop.ts`, `src/main.ts` | Controls (keys and gamepad; the fingers on the glass, read as one more gamepad), sound, the main loop. |
 | `src/levels.ts` | The list of levels: the only file of the engine that names them. |

@@ -2,6 +2,7 @@
 // flight, particles, the camera) and draws a frame, plane by plane, through the camera.
 
 import { type Pose, poseAt, type Run } from '../replay';
+import { HERO_LIGHT, hidesHero, wearsBlood } from './sight';
 import { BARE, detail, FULL } from './detail';
 import { EFFECTS, effectDuration, KINDS, SHEETS, STRIPS, MONK_FRAMES } from '../level/kinds';
 import { GHOST, SKULL } from '../sim/creatures';
@@ -384,7 +385,9 @@ export class Stage {
     for (const fx of this.effects) this.drawEffect(g, fx);
     this.drawRings(g);
     for (const q of this.particles) { g.fillStyle = q.color; g.fillRect(Math.round(q.x), Math.round(q.y), 2, 2); }
+    const hero = w.hero;
     if (!this.ash) for (const d of this.blood.drops) {
+      if (hidesHero(hero, d.x, d.y)) continue;                  // no drop in front of the hero: he is kept in sight
       g.fillStyle = BLOOD_COLORS[d.shade]; g.fillRect(Math.round(d.x), Math.round(d.y), d.size, d.size);
       if (Math.abs(d.vx) + Math.abs(d.vy) > 220) {               // a fast drop draws a short tail behind it
         g.fillStyle = BLOOD_COLORS[Math.max(0, d.shade - 1)];
@@ -450,7 +453,7 @@ export class Stage {
     const carry = (a: Actor, l: Light): void => { this.own.set(a, l); out.push(l); };
     // The hero is never quite in the dark: a pale light goes with him.
     if (p.charge > 0) carry(p, { x: p.x + 7, y: p.y + 18, radius: 170, strength: 1, flicker: 0, color: [255, 160, 70] });
-    else carry(p, { x: p.x + 7, y: p.y + 18, radius: 80, strength: 0.3, flicker: 0, color: [200, 205, 255], cool: true });
+    else carry(p, { x: p.x + 7, y: p.y + 18, radius: HERO_LIGHT.radius, strength: HERO_LIGHT.strength, flicker: 0, color: [200, 205, 255], cool: true });
     for (const f of w.foes) {
       if (f.kind === 'shade' && f.ko <= 0) carry(f, { x: f.x + 7, y: f.y + 18, radius: 78, strength: 0.7, flicker: 0, color: [90, 255, 150] });
       if (f.kind === 'ghoul' && f.dead <= 0) carry(f, { x: f.x + 7, y: f.y + 8, radius: 104, strength: 0.95, flicker: 0, color: [255, 140, 60] });
@@ -1509,7 +1512,7 @@ export class Stage {
     const frame = this.monkFrame(a, t);
     if (shade || flash) this.sprite(g, set + frame, cx, feet, MONK_ANCHOR, a.facing < 0);
     else this.picture(g, this.litSprite(set + frame, cx, a.y + 18, a.facing < 0, this.own.get(a) ?? null, MONK_ANCHOR), cx, feet, MONK_ANCHOR, a.facing < 0);
-    if (a.gore > 0 && !flash && !this.ash) { g.globalAlpha = Math.min(1, a.gore * 1.2); this.sprite(g, 'gore/' + frame, cx, feet, MONK_ANCHOR, a.facing < 0); g.globalAlpha = 1; }
+    if (a.gore > 0 && !flash && !this.ash && wearsBlood(a.kind)) { g.globalAlpha = Math.min(1, a.gore * 1.2); this.sprite(g, 'gore/' + frame, cx, feet, MONK_ANCHOR, a.facing < 0); g.globalAlpha = 1; }
     if (guarding) {
       // The guard: a pale arc in front, brighter for a moment when it has just stopped a blow.
       g.fillStyle = a.invul > 0 || (shade && a.vx !== 0) ? '#ffffff' : shade ? 'rgba(150,255,190,0.8)' : 'rgba(190,215,255,0.8)';

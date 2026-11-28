@@ -5095,6 +5095,15 @@
     return true;
   }
 
+  // src/render/sight.ts
+  var HERO_LIGHT = { radius: 92, strength: 0.62 };
+  var wearsBlood = (kind) => kind !== "hero";
+  var BESIDE = 5;
+  var ABOVE = 4;
+  function hidesHero(hero2, x, y) {
+    return x > hero2.x - BESIDE && x < hero2.x + hero2.w + BESIDE && y > hero2.y - ABOVE && y < hero2.y + hero2.h;
+  }
+
   // src/render/detail.ts
   var FULL = 2;
   var BARE = 0;
@@ -7143,7 +7152,9 @@
         g2.fillStyle = q.color;
         g2.fillRect(Math.round(q.x), Math.round(q.y), 2, 2);
       }
+      const hero2 = w.hero;
       if (!this.ash) for (const d of this.blood.drops) {
+        if (hidesHero(hero2, d.x, d.y)) continue;
         g2.fillStyle = BLOOD_COLORS[d.shade];
         g2.fillRect(Math.round(d.x), Math.round(d.y), d.size, d.size);
         if (Math.abs(d.vx) + Math.abs(d.vy) > 220) {
@@ -7208,7 +7219,7 @@
         out.push(l);
       };
       if (p.charge > 0) carry(p, { x: p.x + 7, y: p.y + 18, radius: 170, strength: 1, flicker: 0, color: [255, 160, 70] });
-      else carry(p, { x: p.x + 7, y: p.y + 18, radius: 80, strength: 0.3, flicker: 0, color: [200, 205, 255], cool: true });
+      else carry(p, { x: p.x + 7, y: p.y + 18, radius: HERO_LIGHT.radius, strength: HERO_LIGHT.strength, flicker: 0, color: [200, 205, 255], cool: true });
       for (const f of w.foes) {
         if (f.kind === "shade" && f.ko <= 0) carry(f, { x: f.x + 7, y: f.y + 18, radius: 78, strength: 0.7, flicker: 0, color: [90, 255, 150] });
         if (f.kind === "ghoul" && f.dead <= 0) carry(f, { x: f.x + 7, y: f.y + 8, radius: 104, strength: 0.95, flicker: 0, color: [255, 140, 60] });
@@ -8517,7 +8528,7 @@
       const frame = this.monkFrame(a, t);
       if (shade || flash) this.sprite(g2, set + frame, cx, feet, MONK_ANCHOR, a.facing < 0);
       else this.picture(g2, this.litSprite(set + frame, cx, a.y + 18, a.facing < 0, this.own.get(a) ?? null, MONK_ANCHOR), cx, feet, MONK_ANCHOR, a.facing < 0);
-      if (a.gore > 0 && !flash && !this.ash) {
+      if (a.gore > 0 && !flash && !this.ash && wearsBlood(a.kind)) {
         g2.globalAlpha = Math.min(1, a.gore * 1.2);
         this.sprite(g2, "gore/" + frame, cx, feet, MONK_ANCHOR, a.facing < 0);
         g2.globalAlpha = 1;
