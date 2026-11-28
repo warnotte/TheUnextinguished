@@ -37,7 +37,7 @@ seconds, the hero out of harm, as the arcade machines did; any key or button bri
 | Restart | R or Enter | Start |
 | Music on / off | M | |
 | Full screen | F, or a double click on the picture | |
-| Options: music, sounds, blood | O | Select on the title, Y in the pause |
+| Options: music, sounds, blood, difficulty, hints, screen, best run, jukebox | O | Select on the title, Y in the pause |
 | What collides (H again to hide it) | H | |
 | Cheat: the monk cannot be harmed (G again to stop) | G | |
 
@@ -77,7 +77,8 @@ of every blow, and no time goes on the board. HINTS ON tells a beginner what to 
 at the moment it is needed, in a band at the foot of the picture: to guard when a shade is about to
 strike, how a dazed shade is ended, that the door wants every ember, the flaming charge when an
 ember is to spare, how to break free of a hand, to come up out of the water, to climb; in the words
-of the keyboard or of the gamepad, whichever was used last. SCREEN is SHARP, or OLD TUBE: the
+of what was used last: the keys of the hand that plays, the buttons of the gamepad, or the buttons on the
+glass. SCREEN is SHARP, or OLD TUBE: the
 picture as a cathode-ray tube showed it. A shader draws it (`src/render/tube.ts`): the glass
 bulges, a scan line runs along every row of the game, the phosphors stand side by side, the colours part
 towards the edges, the corners go dark. A browser lets a shader read the picture of a page opened from the
@@ -204,6 +205,11 @@ and press Enter, or, with a gamepad, turn the letters with up and down, A for th
 end. The name given last is offered again. A level played with the cheat on does not go on the
 board. The title shows the board in turn with the controls. It is all kept in the browser.
 
+The title shows the version of the game, small, in its lower right corner: the number of commits of the
+repository, the one GitHub shows. Nothing of it is kept by hand: the build counts and writes it in
+(`tools/build.mjs`, `src/version.ts`), a game built from changed files being counted as the commit it is
+about to be.
+
 The best run of each level is kept too, pose by pose (`src/replay.ts`): the next time the level is played it
 is shown again beside the hero, as a small pale light that goes where he went then, so that he sees where he
 loses time. A light and not a figure: no one more on the screen, nothing that could be taken for a foe. It
@@ -244,7 +250,7 @@ Needs Node 18 or newer.
 
 ```
 npm install
-npm run build      # writes dist/game.js, the game, and dist/pictures.js, its pictures packed for the page
+npm run build      # writes dist/game.js, the game (its version in it), and dist/pictures.js, its pictures packed for the page
 npm run dev        # the same, rebuilt whenever src/ or levels/ change
 npm test           # the simulation, the level reader, the registry (no browser)
 npm run check      # type check
@@ -259,13 +265,16 @@ The rules of the work on the code (what goes where, the tests, the commits) are 
 |---|---|
 | `src/sim/` | The world, stepped 120 times a second, with no drawing: grid, movement, combat, the pursuers. Each step returns events (effects, sounds). |
 | `src/level/` | `tiled.ts` reads a Tiled map; `kinds.ts` is the registry of everything a level can ask for, and of every picture, sheet and effect. |
-| `src/render/` | Camera, the fixed backdrop painted from the grid and the objects, the light (`lighting.ts`, `shading.ts`), blood (`blood.ts`, `lens.ts`), the hero kept in sight in it (`sight.ts`), the sky and the storm (`sky.ts`, `storm.ts`), the words over the picture (`hud.ts`, `title.ts`), the frame. |
+| `src/render/` | Camera, the fixed backdrop painted from the grid and the objects, the light (`lighting.ts`, `shading.ts`), blood (`blood.ts`, `lens.ts`), the hero kept in sight in it (`sight.ts`), the sky and the storm (`sky.ts`, `storm.ts`), the words over the picture (`hud.ts`, `title.ts`), the title's own picture (`overture.ts`, `flames.ts`), the screens of the old machines (`tube.ts`), the lighter picture of a machine that struggles (`detail.ts`), the frame. |
 | `src/campaign.ts` | The run of the levels: the title, which level comes after a win, the end and its tally, the words on the way. |
 | `src/input.ts`, `src/touch.ts`, `src/audio.ts`, `src/loop.ts`, `src/main.ts` | Controls (keys and gamepad; the fingers on the glass, read as one more gamepad), sound, the main loop. |
+| `src/options.ts`, `src/pause.ts`, `src/hints.ts` | The options (and the jukebox among them), the menu of the pause, the hints for a beginner. |
+| `src/records.ts`, `src/initials.ts`, `src/replay.ts` | The board of the best times and the names given on it; the best run of each level, kept pose by pose. |
+| `src/version.ts` | The version shown on the title: the number of commits, written in by the build. |
 | `src/levels.ts` | The list of levels: the only file of the engine that names them. |
 | `levels/` | The levels, one script each. |
 | `assets/` | Pictures, effect sheets, music. A tune is a script of its own (`assets/music/<name>.js`); the page names none: the game fetches each by a tag when it is first asked for, the next level's ahead of time, so that a visitor waits for some two megabytes before the first picture and not for every tune. |
-| `tools/` | `build.mjs` bundles the game; `music/` is the Rust program that composes and renders the tunes. |
+| `tools/` | `build.mjs` bundles the game, packs its pictures and writes its version in; the `make-*.mjs` scripts write the levels that are written by a script; `music/` is the Rust program that composes and renders the tunes. |
 | `essais/` | The three throwaway trial rooms the engine was drawn from. They are kept as a reference and no longer change. |
 
 ## What a level is
@@ -324,8 +333,8 @@ A kind the engine does not know, or a missing layer, is reported in plain words 
 ## The light
 
 The level lies in a dim blue light. Every lamp (a torch, a candle, a window, an ember, a foe that
-glows) adds its own colour to a map of the light, inside what it can see: the stone of the grid
-stops it. The picture is multiplied by that map. Fire is hot: close to the flame it lights the
+glows, the pale light the hero carries with him) adds its own colour to a map of the light, inside what it
+can see: the stone of the grid stops it. The picture is multiplied by that map. Fire is hot: close to the flame it lights the
 stone past its own colour, keeping its grain, and the air round it glows. The moon (a window, an
 arch, a breach) and the flashes of lightning are cool: they light softly and never burn; the
 glass of a window shines. The shaft of moonlight under a window stops at the stone it meets.

@@ -84,6 +84,8 @@ for (const machine of ['amstrad', 'c64', 'gameboy']) {
 await keys('KeyO', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowRight', 'KeyO');
 await page.waitForTimeout(150);
 check('and sharp again', await game(() => !document.getElementById('wrap').classList.contains('crt') && !document.getElementById('wrap').classList.contains('tube') && __game.settings.screen === 'sharp'));
+// The version of the game, written in by the build: the number of commits of the repository.
+check('the game knows its version, the number of commits', /^V\d+$/.test(await game(() => __game.version)), String(await game(() => __game.version)));
 // The title has a tune of its own, which plays as soon as a key allowed sound.
 await page.waitForFunction(() => __game.sound.musicPlaying, null, { timeout: 8000 }).catch(() => {});
 check('the title plays a tune of its own, the overture', await game(() => __game.sound.tuneName === 'overture' && typeof MUSIC.overture === 'string' && __game.sound.musicPlaying), String(await game(() => __game.sound.tuneName)));

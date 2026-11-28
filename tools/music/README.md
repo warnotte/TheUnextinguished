@@ -20,6 +20,10 @@ NoobSynth3's `dsp-core` (taken by path, read only: `E:/CODEX/NoobSynth3/crates/d
 
 Echo and reverb are dsp-core's `Delay`, `Reverb` and `Chorus`.
 
+The tune of the sixth level, the belfry, is not made here: `assets/music/poursuite.js` is an earlier tune on
+the AY-3-8910, made by `essais/ay-essai`. This program does not write that file again: the line at its end
+that names its machine for the jukebox (`window.MUSIC_CHIPS.poursuite`) was added by hand, and is to be kept.
+
 ## Regenerate
 
 From the root of the project, with `cargo` and `ffmpeg` on the path. The WAV files go to a

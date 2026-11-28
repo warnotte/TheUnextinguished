@@ -1714,11 +1714,15 @@
     g2.restore();
   }
 
+  // src/version.ts
+  var VERSION = true ? "V39" : "DEV";
+
   // src/render/title.ts
   var FIRE = ["#fff3c4", "#ffc93c", "#ff8a2a", "#e0401c"];
   var PALE = "#e2d8f0";
   var DIM = "#9d93b8";
   var GOLD = "#ffe27a";
+  var VERSION_DIM = "#6f6890";
   var hash2 = (a, b) => {
     const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
     return s - Math.floor(s);
@@ -1879,6 +1883,7 @@
     void monk;
     name(g2, t, true);
     if (t > CATCH + 14 * EACH + 0.2) centered(g2, "A GOTHIC PLATFORM FIGHTER", 104, "#c9bfe0");
+    text(g2, VERSION, VIEW_W - 6 - textWidth(VERSION, 1), VIEW_H - 9, VERSION_DIM, 1);
     const px = 160, pw = 320, py = 128;
     if (menu) {
       drawOptions(g2, t, menu, musicOn);
@@ -9714,7 +9719,7 @@ html.touch #touch { display:block; }
       fromTitle = false;
       start(asked);
     }
-    window.__game = { get titleStorm() {
+    window.__game = { version: VERSION, get titleStorm() {
       return titleStorm;
     }, get hints() {
       return [...hintsSeen];

@@ -9,9 +9,10 @@ import type { Entry } from '../records';
 import { PLACES } from '../records';
 import { drawFlames } from './flames';
 import { centered, text, textWidth } from './text';
+import { VERSION } from '../version';
 
 const FIRE = ['#fff3c4', '#ffc93c', '#ff8a2a', '#e0401c'];
-const PALE = '#e2d8f0', DIM = '#9d93b8', GOLD = '#ffe27a';
+const PALE = '#e2d8f0', DIM = '#9d93b8', GOLD = '#ffe27a', VERSION_DIM = '#6f6890';
 const hash = (a: number, b: number): number => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); };
 
 // What the scenery needs to stay behind the words: darker, and darker still where the words are;
@@ -154,6 +155,9 @@ export function drawTitle(g: CanvasRenderingContext2D, t: number, page: { title:
   void monk;
   name(g, t, true);
   if (t > CATCH + 14 * EACH + 0.2) centered(g, 'A GOTHIC PLATFORM FIGHTER', 104, '#c9bfe0');
+
+  // The version of the game, small, in the corner: the number of commits GitHub shows is its last number.
+  text(g, VERSION, VIEW_W - 6 - textWidth(VERSION, 1), VIEW_H - 9, VERSION_DIM, 1);
 
   const px = 160, pw = 320, py = 128;
   if (menu) { drawOptions(g, t, menu, musicOn); return; }
