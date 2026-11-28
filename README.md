@@ -55,7 +55,7 @@ H shows what collides over the picture: stone in red, platforms in yellow, ladde
 hurts in magenta, the line of the hills in cyan, the bodies and the reach of a blow; H again hides it.
 
 O opens the options, on the title or during a level (which it pauses): how loud the music and the
-sounds are, from 0 to 10, the blood, the difficulty, the hints, the screen, and whether the best run of a level is shown. RED is the game as it is; ASH is for
+sounds are, from 0 to 10, the blood, the difficulty, the hints, the screen, whether the best run of a level is shown, and a jukebox. RED is the game as it is; ASH is for
 younger players: the blows throw grey ash and a few embers instead of blood, nothing stains the place
 or the bodies, and the end does not count the blood spilt. EASY is for them too: the hero takes half
 of every blow, and no time goes on the board. HINTS ON tells a beginner what to do, once in a run,
@@ -193,6 +193,10 @@ The best run of each level is kept too, pose by pose (`src/replay.ts`): the next
 is shown again beside the hero, a pale figure that does what he did then, so that he sees where he loses
 time. It takes no part in the game, and is seen in the dark. Poses are kept, not the keys pressed: what was
 seen is seen again whatever the dice of the game do. BEST RUN, in the options, hides it.
+
+JUKEBOX, in the options, plays every tune of the game, each under the name of its place, and says at the foot
+of the screen which machines play it (the script of a tune says so itself). When the options close the place
+has its own tune again.
 
 To try the board without playing, add `?test` to the address: the trial mode has a board of its own
 (the real one is left alone) with a few names already on it, and N wins the level in hand at once,

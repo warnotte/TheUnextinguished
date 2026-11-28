@@ -206,8 +206,12 @@ export function drawOptions(g: CanvasRenderingContext2D, t: number, menu: Option
     else if (what === 'HINTS') text(g, o.hints ? 'ON' : 'OFF', vx, y, o.hints ? PALE : DIM);
     else if (what === 'SCREEN') text(g, SCREEN_NAMES[o.screen], vx, y, o.screen === 'sharp' ? PALE : '#9fe0ff');
     else if (what === 'BEST RUN') text(g, o.rival ? 'SHOWN' : 'HIDDEN', vx, y, o.rival ? PALE : DIM);
+    else if (what === 'JUKEBOX') text(g, menu.playing?.title ?? '-', vx, y, here ? GOLD : PALE);
   });
-  centered(g, OPTIONS_HINT, py + ph - 22, DIM);
+  // At the foot: how to work the screen; on the line of the jukebox, the machines that play its tune (the tune's
+  // own script says them, once it has come).
+  const machines = OPTION_LINES[menu.line] === 'JUKEBOX' && menu.playing ? ((globalThis as { MUSIC_CHIPS?: Record<string, string> }).MUSIC_CHIPS?.[menu.playing.tune] ?? '') : '';
+  centered(g, machines || OPTIONS_HINT, py + ph - 22, machines ? '#9fe0ff' : DIM);
 }
 
 /** The end: the name again, what the run cost, and the name asked for if the run goes on the board. */

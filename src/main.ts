@@ -5,7 +5,7 @@
 import { Sound } from './audio';
 import { addRun, afterWin, creditsLength, endWords, firstLevel, type LevelResult, NO_RUN, openingWords, panAim, REACHED_KEY, reachedFrom, type Run, startWords, testMode, TITLE_TUNE, titleLevel, titlePage, wonWords } from './campaign';
 import { feedName, Initials } from './initials';
-import { feedOptions, loadOptions, type Changed, type Options, OptionsMenu, saveOptions, type Screen } from './options';
+import { feedOptions, loadOptions, type Changed, type Options, OptionsMenu, saveOptions, type Screen, jukebox } from './options';
 import { feedPause, PauseMenu } from './pause';
 import { hintFor } from './hints';
 import { HINT_TIME } from './render/hud';
@@ -145,6 +145,11 @@ function run(assets: Assets, levels: Level[]): void {
     if (world) { world.mercy = settings.difficulty === 'easy' ? 0.5 : 1; if (world.mercy < 1) { levelEased = true; runEased = true; } }
     if (changed === 'sounds') sound.play('hit');                            // to hear how loud the sounds now are
   };
+  // The jukebox: every tune of the game, under the name of its place. What it plays is heard while the options are
+  // open; when they close the place has its own tune again.
+  const tunes = jukebox(TITLE_TUNE, levels.map(l => l.settings));
+  let ownTune: { tune: string; intro: string } | null = null;       // the tune of the place, while the jukebox plays another
+  const openOptions = (): OptionsMenu => new OptionsMenu(settings, tunes, Math.max(0, tunes.findIndex(t => t.tune === sound.tuneName)));
   // The pages of the title, in turn: the controls, then the board of the runs and of each level.
   const pages: (null | 'controls' | { title: string; key: string })[] = [null, 'controls', { title: 'BEST RUNS', key: 'run' }, ...levels.map(l => ({ title: l.settings.title, key: l.settings.name }))];
   // The monk of the title: his frames standing, and their dark outline.
@@ -343,9 +348,17 @@ function run(assets: Assets, levels: Level[]): void {
     } else if (options) {
       // The options are open: the keys work them, and do nothing else; the game waits.
       const menu = options, changed = feedOptions(menu, c.typed, c.pad);
-      if (changed) apply(menu.options, changed);
+      if (changed === 'tune' && menu.playing) {
+        ownTune ??= { tune: sound.tuneName, intro: '' };
+        if (!sound.musicOn) sound.toggleMusic();
+        sound.setMusic(menu.playing.tune, menu.playing.intro);
+      } else if (changed) apply(menu.options, changed);
       if (changed === 'rival' && stage && world && scene === 'play') stage.rival = menu.options.rival ? bestRun(store, world.level.settings.name) : null;
-      if (menu.done) { options = null; if (scene === 'play' && paused) sound.hush(true); }
+      if (menu.done) {
+        options = null;
+        if (ownTune) { sound.setMusic(ownTune.tune, ownTune.intro); ownTune = null; }
+        if (scene === 'play' && paused) sound.hush(true);
+      }
       Object.assign(c, { x: 0, up: false, down: false, jump: false, guard: false, jumpPressed: false, attackPressed: false, specialPressed: false, restartPressed: false, pausePressed: false, winPressed: false, typed: [], pad: { ...c.pad, up: false, down: false, left: false, right: false } });
     } else {
       if (c.musicPressed) sound.toggleMusic();
@@ -357,13 +370,13 @@ function run(assets: Assets, levels: Level[]): void {
       const open = scene === 'title' ? c.optionsPressed || c.pad.select : playing && (c.optionsPressed || (paused && c.pad.options));
       if (open) {
         if (scene === 'play') { if (!paused) pauseMenu.line = 0; paused = true; sound.hush(false); }          // the music is heard as it is set
-        options = new OptionsMenu(settings);
+        options = openOptions();
         Object.assign(c, { jumpPressed: false, attackPressed: false, specialPressed: false, restartPressed: false, pausePressed: false });
       } else if (scene === 'play' && paused && world?.state === 'play') {
         // The pause: its keys choose; going on, the options, or the title.
         const choice = feedPause(pauseMenu, c.typed, c.pad);
         if (choice === 'resume') { paused = false; sound.hush(false); }
-        else if (choice === 'options') { sound.hush(false); options = new OptionsMenu(settings); }
+        else if (choice === 'options') { sound.hush(false); options = openOptions(); }
         else if (choice === 'title') show('title');
         Object.assign(c, { jumpPressed: false, attackPressed: false, specialPressed: false, restartPressed: false, typed: [] });
         if (choice) c.pausePressed = false;

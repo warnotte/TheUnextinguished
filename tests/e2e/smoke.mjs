@@ -87,6 +87,16 @@ check('and sharp again', await game(() => !document.getElementById('wrap').class
 // The title has a tune of its own, which plays as soon as a key allowed sound.
 await page.waitForFunction(() => __game.sound.musicPlaying, null, { timeout: 8000 }).catch(() => {});
 check('the title plays a tune of its own, the overture', await game(() => __game.sound.tuneName === 'overture' && typeof MUSIC.overture === 'string' && __game.sound.musicPlaying), String(await game(() => __game.sound.tuneName)));
+// The jukebox, in the options: every tune of the game under the name of its place, with the machines that play it;
+// when the options close the title has its own tune again.
+await keys('KeyO', ...Array(7).fill('ArrowDown'), 'ArrowRight');
+await page.waitForFunction(() => __game.sound.tuneName !== 'overture' && window.MUSIC_CHIPS && MUSIC_CHIPS[__game.sound.tuneName], null, { timeout: 8000 }).catch(() => {});
+const juke = await game(() => ({ tune: __game.sound.tuneName, first: __game.options && __game.options.playing && __game.options.playing.title, machines: window.MUSIC_CHIPS && MUSIC_CHIPS[__game.sound.tuneName] }));
+check('the jukebox plays the tune of the first level, and names its machines', juke.tune === 'nef' && juke.first === 'THE NAVE' && typeof juke.machines === 'string' && juke.machines.length > 3, JSON.stringify(juke));
+await page.locator('#screen').screenshot({ path: 'tests/e2e/out/jukebox.png' });
+await keys('KeyO');
+await page.waitForTimeout(300);
+check('the options closed, the title has its own tune again', await game(() => !__game.options && __game.sound.tuneName === 'overture'), String(await game(() => __game.sound.tuneName)));
 
 await page.keyboard.press('Space');
 await page.waitForTimeout(400);

@@ -34,6 +34,8 @@ struct Tune {
     name: &'static str,
     /// First comment line of the script that carries the tune.
     about: &'static str,
+    /// The machines that play it, as the jukebox of the game names them.
+    chips: &'static str,
     time: Time,
     /// (name, first bar) of each section
     sections: &'static [(&'static str, usize)],
@@ -44,18 +46,18 @@ struct Tune {
 
 fn tunes() -> Vec<Tune> {
     vec![
-        Tune { name: nef::NAME, about: nef::ABOUT, time: nef::time(), sections: nef::SECTIONS, mix: nef::mix, once: false },
-        Tune { name: crypte::NAME, about: crypte::ABOUT, time: crypte::time(), sections: crypte::SECTIONS, mix: crypte::mix, once: false },
-        Tune { name: demon::NAME, about: demon::ABOUT, time: demon::time(), sections: demon::SECTIONS, mix: demon::mix, once: false },
-        Tune { name: arrival::NAME, about: arrival::ABOUT, time: arrival::time(), sections: arrival::SECTIONS, mix: arrival::mix, once: true },
-        Tune { name: collapse::NAME, about: collapse::ABOUT, time: collapse::time(), sections: collapse::SECTIONS, mix: collapse::mix, once: false },
-        Tune { name: flood::NAME, about: flood::ABOUT, time: flood::time(), sections: flood::SECTIONS, mix: flood::mix, once: false },
-        Tune { name: dawn::NAME, about: dawn::ABOUT, time: dawn::time(), sections: dawn::SECTIONS, mix: dawn::mix, once: false },
-        Tune { name: dirge::NAME, about: dirge::ABOUT, time: dirge::time(), sections: dirge::SECTIONS, mix: dirge::mix, once: true },
-        Tune { name: furnace::NAME, about: furnace::ABOUT, time: furnace::time(), sections: furnace::SECTIONS, mix: furnace::mix, once: false },
-        Tune { name: graves::NAME, about: graves::ABOUT, time: graves::time(), sections: graves::SECTIONS, mix: graves::mix, once: false },
-        Tune { name: overture::NAME, about: overture::ABOUT, time: overture::time(), sections: overture::SECTIONS, mix: overture::mix, once: false },
-        Tune { name: ossuary::NAME, about: ossuary::ABOUT, time: ossuary::time(), sections: ossuary::SECTIONS, mix: ossuary::mix, once: false },
+        Tune { name: nef::NAME, about: nef::ABOUT, chips: "FM - TR-909", time: nef::time(), sections: nef::SECTIONS, mix: nef::mix, once: false },
+        Tune { name: crypte::NAME, about: crypte::ABOUT, chips: "NES - SNES - PIPE ORGAN", time: crypte::time(), sections: crypte::SECTIONS, mix: crypte::mix, once: false },
+        Tune { name: demon::NAME, about: demon::ABOUT, chips: "NES - TR-808", time: demon::time(), sections: demon::SECTIONS, mix: demon::mix, once: false },
+        Tune { name: arrival::NAME, about: arrival::ABOUT, chips: "NES - TR-808", time: arrival::time(), sections: arrival::SECTIONS, mix: arrival::mix, once: true },
+        Tune { name: collapse::NAME, about: collapse::ABOUT, chips: "TWO SIDS OF THE C64", time: collapse::time(), sections: collapse::SECTIONS, mix: collapse::mix, once: false },
+        Tune { name: flood::NAME, about: flood::ABOUT, chips: "TWO SIDS OF THE C64", time: flood::time(), sections: flood::SECTIONS, mix: flood::mix, once: false },
+        Tune { name: dawn::NAME, about: dawn::ABOUT, chips: "TWO SIDS OF THE C64", time: dawn::time(), sections: dawn::SECTIONS, mix: dawn::mix, once: false },
+        Tune { name: dirge::NAME, about: dirge::ABOUT, chips: "TWO SIDS OF THE C64", time: dirge::time(), sections: dirge::SECTIONS, mix: dirge::mix, once: true },
+        Tune { name: furnace::NAME, about: furnace::ABOUT, chips: "TWO SIDS OF THE C64", time: furnace::time(), sections: furnace::SECTIONS, mix: furnace::mix, once: false },
+        Tune { name: graves::NAME, about: graves::ABOUT, chips: "TWO SIDS OF THE C64", time: graves::time(), sections: graves::SECTIONS, mix: graves::mix, once: false },
+        Tune { name: overture::NAME, about: overture::ABOUT, chips: "TWO SIDS - NES - SNES - AMSTRAD", time: overture::time(), sections: overture::SECTIONS, mix: overture::mix, once: false },
+        Tune { name: ossuary::NAME, about: ossuary::ABOUT, chips: "TWO SIDS - AMSTRAD CPC", time: ossuary::time(), sections: ossuary::SECTIONS, mix: ossuary::mix, once: false },
     ]
 }
 
@@ -113,10 +115,12 @@ fn pack(dir: &Path) -> std::io::Result<()> {
         // A tune played once says when the next one comes in: at the end of its last bar, its tail ringing on.
         let next = if tune.once { format!("window.MUSIC_ONCE = window.MUSIC_ONCE || {{}};\nwindow.MUSIC_ONCE.{} = {:.4};\n", tune.name, tune.time.len() as f64 / score::SR as f64) } else { String::new() };
         let script = format!(
-            "// {}\n// so that the page can decode it and loop it without a gap, even when opened as a file.\nwindow.MUSIC = window.MUSIC || {{}};\nwindow.MUSIC.{} = \"{}\";\n{}",
+            "// {}\n// so that the page can decode it and loop it without a gap, even when opened as a file.\nwindow.MUSIC = window.MUSIC || {{}};\nwindow.MUSIC.{} = \"{}\";\nwindow.MUSIC_CHIPS = window.MUSIC_CHIPS || {{}};\nwindow.MUSIC_CHIPS.{} = \"{}\";\n{}",
             tune.about,
             tune.name,
             base64(&ogg),
+            tune.name,
+            tune.chips,
             next
         );
         let path = dir.join(format!("{}.js", tune.name));

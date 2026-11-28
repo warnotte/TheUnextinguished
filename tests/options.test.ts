@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PadPresses } from '../src/input';
-import { DEFAULT_OPTIONS, feedOptions, levelGain, loadOptions, OPTION_LINES, OptionsMenu, saveOptions, SCREEN_NAMES, SCREENS } from '../src/options';
+import { DEFAULT_OPTIONS, feedOptions, levelGain, loadOptions, OPTION_LINES, OptionsMenu, saveOptions, SCREEN_NAMES, SCREENS, jukebox } from '../src/options';
 import type { Store } from '../src/records';
 import { OPTIONS_HINT } from '../src/render/title';
 
@@ -190,5 +190,41 @@ describe('the best run', () => {
     const kept: Record<string, string> = {}, s = { get: (k: string) => kept[k] ?? null, set: (k: string, v: string) => { kept[k] = v; } };
     saveOptions(s, m.options);
     expect(loadOptions(s).rival).toBe(false);
+  });
+});
+
+describe('the jukebox', () => {
+  const TUNES = [{ title: 'THE TITLE', tune: 'overture', intro: '' }, { title: 'THE NAVE', tune: 'nef', intro: '' }, { title: 'THE BELL CHAMBER', tune: 'demon', intro: 'arrival' }];
+  it('is a line of the options that turns through the tunes of the game, round and round, and says which was chosen', () => {
+    const m = new OptionsMenu({ ...DEFAULT_OPTIONS }, TUNES, 0);
+    m.line = OPTION_LINES.indexOf('JUKEBOX');
+    m.right();
+    expect(m.changed).toBe('tune');
+    expect(m.playing).toEqual(TUNES[1]);
+    m.right(); m.right();
+    expect(m.playing).toEqual(TUNES[0]);
+    m.left();
+    expect(m.playing).toEqual(TUNES[2]);
+  });
+
+  it('starts on the tune that plays', () => {
+    expect(new OptionsMenu({ ...DEFAULT_OPTIONS }, TUNES, 1).playing).toEqual(TUNES[1]);
+  });
+
+  it('does nothing where there is no tune to choose from, and changes nothing that is kept', () => {
+    const m = new OptionsMenu({ ...DEFAULT_OPTIONS });
+    m.line = OPTION_LINES.indexOf('JUKEBOX');
+    m.right();
+    expect(m.changed).toBeNull();
+    expect(m.playing).toBeNull();
+    expect(m.options).toEqual(DEFAULT_OPTIONS);
+  });
+
+  it('lists, for a game, the tune of the title, of each level and of the end, each under the name of its place', () => {
+    const levels = [{ title: 'THE NAVE', music: 'nef', intro: '', ending: '' }, { title: 'THE BELL CHAMBER', music: 'demon', intro: 'arrival', ending: '' }, { title: 'THE CEMETERY', music: 'graves', intro: 'dirge', ending: 'dawn' }];
+    expect(jukebox('overture', levels)).toEqual([
+      { title: 'THE TITLE', tune: 'overture', intro: '' }, { title: 'THE NAVE', tune: 'nef', intro: '' },
+      { title: 'THE BELL CHAMBER', tune: 'demon', intro: 'arrival' }, { title: 'THE CEMETERY', tune: 'graves', intro: 'dirge' }, { title: 'THE END', tune: 'dawn', intro: '' },
+    ]);
   });
 });

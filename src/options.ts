@@ -51,8 +51,19 @@ export function saveOptions(store: Store, o: Options): void {
 /** What a level makes of the loudness the game was made with: 1 at the middle, nothing at 0. */
 export function levelGain(level: number): number { return (level / MIDDLE) ** 2; }
 
-export const OPTION_LINES = ['MUSIC', 'SOUNDS', 'BLOOD', 'DIFFICULTY', 'HINTS', 'SCREEN', 'BEST RUN', 'BACK'] as const;
-export type Changed = 'music' | 'sounds' | 'blood' | 'difficulty' | 'hints' | 'screen' | 'rival' | null;
+export const OPTION_LINES = ['MUSIC', 'SOUNDS', 'BLOOD', 'DIFFICULTY', 'HINTS', 'SCREEN', 'BEST RUN', 'JUKEBOX', 'BACK'] as const;
+export type Changed = 'music' | 'sounds' | 'blood' | 'difficulty' | 'hints' | 'screen' | 'rival' | 'tune' | null;
+
+/** A tune of the jukebox: the name of the place it is the tune of, the tune, and the one played once before it. */
+export interface Tune { title: string; tune: string; intro: string }
+
+/** The tunes of a game, for its jukebox: the title's, each level's under the name of the level, the end's. */
+export function jukebox(titleTune: string, levels: readonly { title: string; music: string; intro: string; ending: string }[]): Tune[] {
+  const out: Tune[] = [{ title: 'THE TITLE', tune: titleTune, intro: '' }];
+  for (const l of levels) if (l.music && !out.some(t => t.tune === l.music)) out.push({ title: l.title, tune: l.music, intro: l.intro });
+  for (const l of levels) if (l.ending && !out.some(t => t.tune === l.ending)) out.push({ title: 'THE END', tune: l.ending, intro: '' });
+  return out;
+}
 
 /** The options screen: a line chosen, the options as they are being set, whether it is closed. */
 export class OptionsMenu {
@@ -61,8 +72,13 @@ export class OptionsMenu {
   /** What the last move changed, or null. */
   changed: Changed = null;
   readonly options: Options;
+  private at: number;
 
-  constructor(o: Options) { this.options = { ...o }; }
+  /** `tunes`: what the jukebox can play, and `playing` which of them plays now; none: its line does nothing. */
+  constructor(o: Options, private readonly tunes: readonly Tune[] = [], playing = 0) { this.options = { ...o }; this.at = Math.max(0, Math.min(tunes.length - 1, playing)); }
+
+  /** The tune the jukebox is on, if it has any. */
+  get playing(): Tune | null { return this.tunes[this.at] ?? null; }
 
   up(): void { this.changed = null; this.line = Math.max(0, this.line - 1); }
   down(): void { this.changed = null; this.line = Math.min(OPTION_LINES.length - 1, this.line + 1); }
@@ -71,7 +87,7 @@ export class OptionsMenu {
   /** Jump or A: the blood or the difficulty turns, BACK closes; on a level it does nothing. */
   confirm(): void {
     this.changed = null;
-    if (['BLOOD', 'DIFFICULTY', 'HINTS', 'SCREEN', 'BEST RUN'].includes(OPTION_LINES[this.line])) this.turn(1);
+    if (['BLOOD', 'DIFFICULTY', 'HINTS', 'SCREEN', 'BEST RUN', 'JUKEBOX'].includes(OPTION_LINES[this.line])) this.turn(1);
     else if (OPTION_LINES[this.line] === 'BACK') this.done = true;
   }
   back(): void { this.changed = null; this.done = true; }
@@ -98,6 +114,10 @@ export class OptionsMenu {
     } else if (what === 'BEST RUN') {
       o.rival = !o.rival;
       this.changed = 'rival';
+    } else if (what === 'JUKEBOX' && this.tunes.length) {
+      // Heard, not kept: when the options close the place has its own tune again.
+      this.at = (this.at + by + this.tunes.length) % this.tunes.length;
+      this.changed = 'tune';
     }
   }
 }

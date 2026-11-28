@@ -33,15 +33,30 @@
   function levelGain(level) {
     return (level / MIDDLE) ** 2;
   }
-  var OPTION_LINES = ["MUSIC", "SOUNDS", "BLOOD", "DIFFICULTY", "HINTS", "SCREEN", "BEST RUN", "BACK"];
+  var OPTION_LINES = ["MUSIC", "SOUNDS", "BLOOD", "DIFFICULTY", "HINTS", "SCREEN", "BEST RUN", "JUKEBOX", "BACK"];
+  function jukebox(titleTune, levels) {
+    const out = [{ title: "THE TITLE", tune: titleTune, intro: "" }];
+    for (const l of levels) if (l.music && !out.some((t) => t.tune === l.music)) out.push({ title: l.title, tune: l.music, intro: l.intro });
+    for (const l of levels) if (l.ending && !out.some((t) => t.tune === l.ending)) out.push({ title: "THE END", tune: l.ending, intro: "" });
+    return out;
+  }
   var OptionsMenu = class {
+    /** `tunes`: what the jukebox can play, and `playing` which of them plays now; none: its line does nothing. */
+    constructor(o, tunes = [], playing = 0) {
+      this.tunes = tunes;
+      this.options = { ...o };
+      this.at = Math.max(0, Math.min(tunes.length - 1, playing));
+    }
+    tunes;
     line = 0;
     done = false;
     /** What the last move changed, or null. */
     changed = null;
     options;
-    constructor(o) {
-      this.options = { ...o };
+    at;
+    /** The tune the jukebox is on, if it has any. */
+    get playing() {
+      return this.tunes[this.at] ?? null;
     }
     up() {
       this.changed = null;
@@ -60,7 +75,7 @@
     /** Jump or A: the blood or the difficulty turns, BACK closes; on a level it does nothing. */
     confirm() {
       this.changed = null;
-      if (["BLOOD", "DIFFICULTY", "HINTS", "SCREEN", "BEST RUN"].includes(OPTION_LINES[this.line])) this.turn(1);
+      if (["BLOOD", "DIFFICULTY", "HINTS", "SCREEN", "BEST RUN", "JUKEBOX"].includes(OPTION_LINES[this.line])) this.turn(1);
       else if (OPTION_LINES[this.line] === "BACK") this.done = true;
     }
     back() {
@@ -89,6 +104,9 @@
       } else if (what === "BEST RUN") {
         o.rival = !o.rival;
         this.changed = "rival";
+      } else if (what === "JUKEBOX" && this.tunes.length) {
+        this.at = (this.at + by + this.tunes.length) % this.tunes.length;
+        this.changed = "tune";
       }
     }
   };
@@ -1919,8 +1937,10 @@
       else if (what === "HINTS") text(g2, o.hints ? "ON" : "OFF", vx, y, o.hints ? PALE : DIM);
       else if (what === "SCREEN") text(g2, SCREEN_NAMES[o.screen], vx, y, o.screen === "sharp" ? PALE : "#9fe0ff");
       else if (what === "BEST RUN") text(g2, o.rival ? "SHOWN" : "HIDDEN", vx, y, o.rival ? PALE : DIM);
+      else if (what === "JUKEBOX") text(g2, menu.playing?.title ?? "-", vx, y, here ? GOLD : PALE);
     });
-    centered(g2, OPTIONS_HINT, py + ph - 22, DIM);
+    const machines = OPTION_LINES[menu.line] === "JUKEBOX" && menu.playing ? globalThis.MUSIC_CHIPS?.[menu.playing.tune] ?? "" : "";
+    centered(g2, machines || OPTIONS_HINT, py + ph - 22, machines ? "#9fe0ff" : DIM);
   }
   function drawEnd(g2, t, lines, naming = null, note = null) {
     g2.setTransform(1, 0, 0, 1, 0, 0);
@@ -9521,6 +9541,9 @@ html.touch #touch { display:block; }
       }
       if (changed === "sounds") sound.play("hit");
     };
+    const tunes = jukebox(TITLE_TUNE, levels.map((l) => l.settings));
+    let ownTune = null;
+    const openOptions = () => new OptionsMenu(settings, tunes, Math.max(0, tunes.findIndex((t) => t.tune === sound.tuneName)));
     const pages = [null, "controls", { title: "BEST RUNS", key: "run" }, ...levels.map((l) => ({ title: l.settings.title, key: l.settings.name }))];
     const titleMonk = { idle: [1, 2, 3, 4].map((n) => assets.image("monk/idle" + n)), dark: [1, 2, 3, 4].map((n) => assets.image("shadow/idle" + n)) };
     const overture = {
@@ -9802,10 +9825,18 @@ html.touch #touch { display:block; }
         Object.assign(c, { jumpPressed: false, attackPressed: false, specialPressed: false, restartPressed: false, pausePressed: false });
       } else if (options) {
         const menu = options, changed = feedOptions(menu, c.typed, c.pad);
-        if (changed) apply(menu.options, changed);
+        if (changed === "tune" && menu.playing) {
+          ownTune ??= { tune: sound.tuneName, intro: "" };
+          if (!sound.musicOn) sound.toggleMusic();
+          sound.setMusic(menu.playing.tune, menu.playing.intro);
+        } else if (changed) apply(menu.options, changed);
         if (changed === "rival" && stage && world && scene === "play") stage.rival = menu.options.rival ? bestRun(store, world.level.settings.name) : null;
         if (menu.done) {
           options = null;
+          if (ownTune) {
+            sound.setMusic(ownTune.tune, ownTune.intro);
+            ownTune = null;
+          }
           if (scene === "play" && paused) sound.hush(true);
         }
         Object.assign(c, { x: 0, up: false, down: false, jump: false, guard: false, jumpPressed: false, attackPressed: false, specialPressed: false, restartPressed: false, pausePressed: false, winPressed: false, typed: [], pad: { ...c.pad, up: false, down: false, left: false, right: false } });
@@ -9829,7 +9860,7 @@ html.touch #touch { display:block; }
             paused = true;
             sound.hush(false);
           }
-          options = new OptionsMenu(settings);
+          options = openOptions();
           Object.assign(c, { jumpPressed: false, attackPressed: false, specialPressed: false, restartPressed: false, pausePressed: false });
         } else if (scene === "play" && paused && world?.state === "play") {
           const choice = feedPause(pauseMenu, c.typed, c.pad);
@@ -9838,7 +9869,7 @@ html.touch #touch { display:block; }
             sound.hush(false);
           } else if (choice === "options") {
             sound.hush(false);
-            options = new OptionsMenu(settings);
+            options = openOptions();
           } else if (choice === "title") show("title");
           Object.assign(c, { jumpPressed: false, attackPressed: false, specialPressed: false, restartPressed: false, typed: [] });
           if (choice) c.pausePressed = false;

@@ -47,7 +47,8 @@ cargo run --release -- pack ../../assets/music
 
 The first command prints the level of every stem and of every section, and the step across the
 seam of the loop. The last one writes `assets/music/<tune>.js`, the `.ogg` in base64 as
-`window.MUSIC.<tune>`, which is what the page loads.
+`window.MUSIC.<tune>`, which is what the page loads. It writes the machines that play the tune beside it,
+`window.MUSIC_CHIPS.<tune>`, from the table of the tunes in `src/main.rs`: the jukebox of the game shows them.
 
 To check a file after encoding:
 
