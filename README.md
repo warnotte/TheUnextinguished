@@ -237,7 +237,7 @@ alike (a normal map made from the painting, `src/render/bumps.ts`).
 In relief the light is that of the game, laid on the room, and more: a face that goes into the depth (a floor's top,
 a slab's underside, a block's side) is lit by the game's lamps where they are in the room, as it faces them; the bright of
 the painted stone stands out of it a little as the eye looks at it aslant; the dark under each body's feet lies on
-the floor round them. The tops of the floors are worn stone: seen from a little above, they mirror what is bright
+the floor round them. The tops of the floors are laid in courses of flagstones, each set aside from the one before, and are worn stone: seen from a little above, they mirror what is bright
 above them (a torch, a window, a lit wall), as the crypt's water mirrors the room.
 
 The relief shows the game's own picture, its colours and its light: what the game lays on as light (the haze of the

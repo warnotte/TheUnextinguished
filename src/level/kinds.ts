@@ -55,9 +55,9 @@ export const KINDS: Readonly<Record<string, Kind>> = {
 
   window: { role: 'decor', plane: 'wall', image: 'back', src: [0, 0, 160, 192], anchor: [80, 192], lights: [{ dx: 0, dy: -96, radius: 86, strength: 0.7, flicker: 0, color: MOON, cool: true }, { dx: 0, dy: -112, radius: 28, strength: 0.9, flicker: 0, color: GLASS }], shaft: true },
   altar: { role: 'decor', plane: 'wall', image: 'back', src: [320, 0, 128, 192], anchor: [64, 192], lights: [{ dx: 0, dy: -48, radius: 58, strength: 0.75, flicker: 0.5, color: CANDLE }], shaft: false },
-  gargoyle: { role: 'decor', plane: 'wall', image: 'back', src: [464, 0, 80, 192], anchor: [40, 192], lights: [], shaft: false },
+  gargoyle: { role: 'decor', plane: 'wall', image: 'back', src: [464, 0, 80, 192], anchor: [40, 192], lights: [], shaft: false, relief: { profile: 'round', out: 14 } },
   pillar: { role: 'decor', plane: 'wall', image: 'column', src: [0, 0, 114, 190], anchor: [57, 190], lights: [lantern(-19), lantern(36)], shaft: false, relief: { profile: 'round', out: 20 } },
-  balustrade: { role: 'decor', plane: 'wall', image: 'tiles', src: [192, 92, 80, 52], anchor: [40, 52], lights: [{ dx: 31, dy: -46, radius: 38, strength: 0.6, flicker: 0.5, color: CANDLE }], shaft: false },
+  balustrade: { role: 'decor', plane: 'wall', image: 'tiles', src: [192, 92, 80, 52], anchor: [40, 52], lights: [{ dx: 31, dy: -46, radius: 38, strength: 0.6, flicker: 0.5, color: CANDLE }], shaft: false, relief: { profile: 'round', out: 8 } },
   torch: { role: 'decor', plane: 'back', sheet: 'torch', lights: [{ dx: 0, dy: -26, radius: 150, strength: 1, flicker: 1, color: FIRE }] },
   // An opening in the wall, on the sky: its foot on (x, y), `width` and `height` in its properties. The moon comes in.
   arch: { role: 'decor', plane: 'wall', painter: 'arch', lights: [{ dx: 0, dy: -40, radius: 96, strength: 0.6, flicker: 0, color: MOON, cool: true }] },

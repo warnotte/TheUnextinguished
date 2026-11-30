@@ -55,6 +55,7 @@ uniform vec3 u_ambient;
 uniform sampler2D u_whole;     // the whole level lit, for the model seen when one comes in
 uniform float u_live;          // 1: the game's own picture; less, the whole level in its place
 uniform vec3 u_eye;            // where the eye is, in the room
+uniform vec4 u_floor;          // the flagstones: times narrower than the slab's stones, a course's depth, a joint's dark, a course set aside
 uniform float u_deep;          // how much the stone stands out of itself (0: not at all)
 uniform float u_time;
 uniform vec2 u_cam;
@@ -99,7 +100,12 @@ void main() {
     vec3 slope = normalize(vec3(outAt(q - vec2(1.0, 0.0)) - outAt(q + vec2(1.0, 0.0)), outAt(q + vec2(0.0, 1.0)) - outAt(q - vec2(0.0, 1.0)), 1.6));
     shade = mix(1.0, clamp(faced(slope) / faced(vec3(0.0, 0.0, 1.0)), 0.4, 1.7), min(1.0, u_deep * 1.25));
   }
-  else if (shade < 0.0) { if (abs(plane + shade) > 0.5) discard; shade = 1.0 - 0.55 * (-v_shade - plane) / 0.4; }
+  else if (shade < 0.0) {
+    if (abs(plane + shade) > 0.5) discard;
+    // A slice of the stone behind the first: not the top rows of the stone, which would stand up above the floor's top.
+    if (plane < 1.5 && -v_shade - plane > 0.01 && abs(texture2D(u_ladders, (floor(at) + vec2(0.0, -5.0) + 0.5) / u_room).r * 255.0 - 1.0) > 0.5) discard;
+    shade = 1.0 - 0.55 * (-v_shade - plane) / 0.4;
+  }
   else if (shade > 1.5) {
     // Where the room is open, the wall is not: the sky far behind shows through.
     if (u_open > 0.5 && texture2D(u_holes, (floor(at) + 0.5) / u_room).a > 0.5) discard;
@@ -140,7 +146,18 @@ void main() {
     }
   }
   float l = length(v_fold);
-  if (l > 0.0) at += (v_fold / l) * (l - abs(mod(v_depth, 2.0 * l) - l));
+  // A top is laid in courses of flagstones, seven pixels deep: each reads the heart of its stone's picture (below
+  // its bumps, above its ragged underside) and is set aside from the course before, where the stone goes on. The
+  // other faces fold the picture to and fro.
+  bool top = v_fold.y > 0.0 && abs(v_fold.x) < 0.01;
+  if (top) {
+    // At half the slab's scale, so that the flagstones are of a size with the bricks of the wall.
+    at.x = floor(at.x / 16.0) * 16.0 + mod(at.x * u_floor.x, 16.0);
+    at.y += 2.0 + mod(v_depth, u_floor.y) * 5.0 / u_floor.y;      // a course ten pixels deep: seen from so low, it looks about as deep as a stone is wide
+    vec2 aside = at + vec2(mod(floor(v_depth / u_floor.y) * u_floor.w, 16.0) - 8.0, 0.0);
+    if (abs(texture2D(u_ladders, (floor(aside) + 0.5) / u_room).r * 255.0 - 1.0) < 0.5) at = aside;
+  }
+  else if (l > 0.0) at += (v_fold / l) * (l - abs(mod(v_depth, 2.0 * l) - l));
   // A face that looks at the eye (the wall, the front of the stone and of the decor): the bright of the painted stone
   // stands out of it, read aside as the eye looks at it aslant.
   if (u_deep > 0.0 && length(v_fold) == 0.0 && (v_shade > 1.5 || abs(v_shade - floor(v_shade + 0.5)) < 0.01)) {
@@ -171,6 +188,8 @@ void main() {
     shade = clamp(faced(n) / faced(vec3(0.0, 0.0, 1.0)), 0.22, 1.5) * (v_shade > 0.9 ? 1.0 : 0.85);
     // Where a floor meets the wall, the light gathers less.
     c *= mix(1.0, 0.5, smoothstep(0.5, 1.0, v_depth / ${(FRONT - WALL).toFixed(1)}));
+    // A joint between two courses of flagstones.
+    if (top) c *= 1.0 - u_floor.z * step(mod(v_depth, u_floor.y), 1.2);
     // The top of a floor, worn smooth: it mirrors the wall above it (near the wall what is just above the floor, near
     // the eye what is higher), the more as that is bright; a little shaken, as stone is not glass.
     if (n.y > 0.5 && u_live > 0.5) {
@@ -336,7 +355,7 @@ export class Relief {
   /** Where the game draws its layers while the relief is on. */
   readonly layers: { room: HTMLCanvasElement; bodies: HTMLCanvasElement; sky: HTMLCanvasElement; skyMiddle: HTMLCanvasElement; skyNear: HTMLCanvasElement; air: HTMLCanvasElement; water: HTMLCanvasElement; rainFar: HTMLCanvasElement; rainNear: HTMLCanvasElement; glow: HTMLCanvasElement; shine: HTMLCanvasElement };
   private readonly gl: WebGLRenderingContext;
-  private readonly room: { p: WebGLProgram; vp: WebGLUniformLocation; cam: WebGLUniformLocation; size: WebGLUniformLocation; ladders: WebGLUniformLocation; tex: WebGLUniformLocation; holes: WebGLUniformLocation; open: WebGLUniformLocation; water: WebGLUniformLocation; time: WebGLUniformLocation; painted: WebGLUniformLocation; ambient: WebGLUniformLocation; whole: WebGLUniformLocation; live: WebGLUniformLocation; lamp: WebGLUniformLocation; glow: WebGLUniformLocation; eye: WebGLUniformLocation; deep: WebGLUniformLocation; depths: WebGLUniformLocation };
+  private readonly room: { p: WebGLProgram; vp: WebGLUniformLocation; cam: WebGLUniformLocation; size: WebGLUniformLocation; ladders: WebGLUniformLocation; tex: WebGLUniformLocation; holes: WebGLUniformLocation; open: WebGLUniformLocation; water: WebGLUniformLocation; time: WebGLUniformLocation; painted: WebGLUniformLocation; ambient: WebGLUniformLocation; whole: WebGLUniformLocation; live: WebGLUniformLocation; lamp: WebGLUniformLocation; glow: WebGLUniformLocation; eye: WebGLUniformLocation; deep: WebGLUniformLocation; depths: WebGLUniformLocation; floor: WebGLUniformLocation };
   private time = 0;
   private readonly paintedTex: WebGLTexture;
   private paintedFrom: HTMLCanvasElement | null = null;
@@ -367,6 +386,8 @@ export class Relief {
   private look = [0, 0];
   private lookTo = [0, 0];
   private stayed: { x: number; y: number; frames: number }[] = [];     // the lamps of the last picture, and for how many pictures each has stayed where it is
+  /** The flagstones of the floors' tops: times narrower than the slab's stones, a course's depth (px), a joint's dark (0 to 1), a course set aside from the one before (px). */
+  floor = { narrow: 0.5, course: 22, joint: 0.48, aside: 9 };       // set by eye, in the game
   private depthsTex: WebGLTexture | null = null;          // the room's depth map (how far its decor stands out of the wall)
   /** Where the room is drawn first when it is photographed as a model (made when first wanted). */
   private post: { fb: WebGLFramebuffer; tex: WebGLTexture; p: WebGLProgram; amount: WebGLUniformLocation; focus: WebGLUniformLocation; px: WebGLUniformLocation } | null = null;
@@ -397,7 +418,7 @@ export class Relief {
     this.dustProgram = { p: dp, vp: gl.getUniformLocation(dp, 'u_vp')!, cam: gl.getUniformLocation(dp, 'u_cam')! };
     this.dustBuf = gl.createBuffer()!;
     this.room = { p: rp, vp: gl.getUniformLocation(rp, 'u_vp')!, cam: gl.getUniformLocation(rp, 'u_cam')!, size: gl.getUniformLocation(rp, 'u_room')!, ladders: gl.getUniformLocation(rp, 'u_ladders')!, tex: gl.getUniformLocation(rp, 'u_tex')!, holes: gl.getUniformLocation(rp, 'u_holes')!, open: gl.getUniformLocation(rp, 'u_open')!, water: gl.getUniformLocation(rp, 'u_water')!, time: gl.getUniformLocation(rp, 'u_time')!, painted: gl.getUniformLocation(rp, 'u_painted')!, ambient: gl.getUniformLocation(rp, 'u_ambient')!, whole: gl.getUniformLocation(rp, 'u_whole')!, live: gl.getUniformLocation(rp, 'u_live')!,
-      lamp: gl.getUniformLocation(rp, 'u_lamp[0]')!, glow: gl.getUniformLocation(rp, 'u_glow[0]')!, eye: gl.getUniformLocation(rp, 'u_eye')!, deep: gl.getUniformLocation(rp, 'u_deep')!, depths: gl.getUniformLocation(rp, 'u_depths')! };
+      lamp: gl.getUniformLocation(rp, 'u_lamp[0]')!, glow: gl.getUniformLocation(rp, 'u_glow[0]')!, eye: gl.getUniformLocation(rp, 'u_eye')!, deep: gl.getUniformLocation(rp, 'u_deep')!, depths: gl.getUniformLocation(rp, 'u_depths')!, floor: gl.getUniformLocation(rp, 'u_floor')! };
     this.paintedTex = gl.createTexture()!;
     this.flat = { p: fp, vp: gl.getUniformLocation(fp, 'u_vp')!, glass: gl.getUniformLocation(fp, 'u_glass')!, alpha: gl.getUniformLocation(fp, 'u_alpha')! };
     const tex = (): WebGLTexture => {
@@ -590,6 +611,7 @@ export class Relief {
     gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, this.wholeTex ?? this.paintedTex); gl.uniform1i(this.room.whole, 5);
     gl.uniform1f(this.room.live, this.whole ? live : 1);
     gl.uniform3f(this.room.eye, eye[0], eye[1], eye[2]); gl.uniform1f(this.room.deep, 0.8 * e);
+    gl.uniform4f(this.room.floor, this.floor.narrow, this.floor.course, this.floor.joint, this.floor.aside);
     // The game's lamps nearest the view, where they are in the room: a flame hangs before the wall, a light a body carries goes with it.
     // The lamps hung in the room first (none may be left out when many small lights are nearer the view), then those that pass; each lot nearest the view first.
     const before = this.stayed;
