@@ -288,6 +288,57 @@ check('the hero kindles the first brazier as he comes to it, and it is heard', a
 await page.waitForTimeout(400);
 await page.locator('#screen').screenshot({ path: 'tests/e2e/out/ossuary.png' });
 
+// The film of coming in: a new level is first seen whole, lit, as a model; a key hurries it; then the game as before.
+await game(() => __game.start(2));
+await page.waitForTimeout(900);
+const film = await game(() => ({ film: !!__game.film, seen: [...document.querySelectorAll('#tube canvas')].some(k => k.id === '' && k.style.display === 'block') }));
+check('coming into a new level plays its film, over the whole level', film.film && film.seen, JSON.stringify(film));
+await page.locator('#tube').screenshot({ path: 'tests/e2e/out/film.png' });
+// Nothing of the room floats in the dark beside the model (the haze of the lamps, the shafts of the windows, left on the glass).
+const beside = await game(() => {
+  const deep = [...document.querySelectorAll('#tube canvas')].find(k => k.id === '' && k.style.display === 'block');
+  const k = Object.assign(document.createElement('canvas'), { width: 1920, height: 1080 }).getContext('2d', { willReadFrequently: true });
+  k.drawImage(deep, 0, 0, 1920, 1080);
+  const d = k.getImageData(1760, 200, 150, 760).data;
+  let most = 0;
+  for (let i = 0; i < d.length; i += 4) most = Math.max(most, 0.3 * d[i] + 0.59 * d[i + 1] + 0.11 * d[i + 2]);
+  return most;
+});
+check('nothing of the room floats in the dark beside the model', beside < 12, beside.toFixed(1));
+await keys('KeyC');
+await page.waitForTimeout(1600);
+check('a key hurries it, and the game is played as before', await game(() => !__game.film && !__game.stage.layers));
+
+// L is the guard of the right hand: it switches nothing else (it once switched the trial of the light).
+await game(() => __game.start(0));
+await page.waitForTimeout(300);
+const lightBefore = await game(() => __game.lightMode.gl);
+await page.keyboard.down('KeyL'); await page.waitForTimeout(250);
+const guarding = await game(() => __game.world.hero.guard);
+await page.keyboard.up('KeyL'); await page.waitForTimeout(120);
+check('L guards, and switches nothing else', guarding && await game(() => __game.lightMode.gl) === lightBefore, JSON.stringify({ guarding }));
+
+// The relief (a trial): B sets the level in depth; the game draws in layers, the relief's canvas is seen, and it
+// is not dark; B again brings the flat game back.
+await game(() => __game.start(0));
+await page.waitForTimeout(300);
+await keys('KeyB');
+await page.waitForTimeout(2400);
+const deep = await game(() => {
+  const c = [...document.querySelectorAll('#tube canvas')].find(k => k.id === '' && k.style.display === 'block');
+  if (!c) return { seen: false };
+  const k = document.createElement('canvas'); k.width = 64; k.height = 36;
+  const g = k.getContext('2d'); g.drawImage(c, 0, 0, 64, 36);
+  const d = g.getImageData(0, 0, 64, 36).data; let sum = 0;
+  for (let i = 0; i < d.length; i += 4) sum += d[i] + d[i + 1] + d[i + 2];
+  return { seen: true, layered: !!__game.stage.layers, light: sum / (64 * 36 * 3) };
+});
+check('the relief sets the level in depth: drawn in layers, seen, and lit', deep.seen && deep.layered && deep.light > 12, JSON.stringify(deep));
+await page.locator('#tube').screenshot({ path: 'tests/e2e/out/relief.png' });
+await keys('KeyB');
+await page.waitForTimeout(2600);
+check('B again brings the flat game back', await game(() => !__game.stage.layers && ![...document.querySelectorAll('#tube canvas')].some(k => k.id === '' && k.style.display === 'block')));
+
 // The bell chamber: its demon, its bell, its skeletons.
 await game(() => __game.start(6));
 await page.waitForTimeout(300);
@@ -581,6 +632,98 @@ check('on a computer no touch control is shown', await game(() => !document.docu
   await site.screenshot({ path: 'tests/e2e/out/tube.png' });
   await site.close();
   server.close();
+}
+
+// Going back to flat ends without a jump: at its flat end the relief shows the flat game's own picture, the same
+// moment drawn both ways laid on each other (it was off by 8 in 255, and a pixel up: a narrow view, lights laid as panes).
+await game(() => __game.start(0));
+await page.waitForTimeout(400);
+await keys('KeyC');
+await page.waitForTimeout(1800);
+const jump = await page.evaluate(async () => {
+  const r = __game.relief(true), frame = () => new Promise(requestAnimationFrame);
+  for (let i = 0; i < 8; i++) { r.k = 0.0005; await frame(); }
+  await new Promise(done => setTimeout(done, 0));
+  const small = () => Object.assign(document.createElement('canvas'), { width: 640, height: 360 }).getContext('2d', { willReadFrequently: true });
+  const deep = [...document.querySelectorAll('#tube canvas')].find(k => k.id === '' && k.style.display === 'block'), a = small(), b = small();
+  a.imageSmoothingQuality = 'high'; a.drawImage(deep, 0, 0, 640, 360);
+  const st = __game.stage, was = { layers: st.layers, filming: st.filming };
+  st.layers = null; st.filming = false; st.draw(b, __game.clock, false); Object.assign(st, was);
+  const p = a.getImageData(0, 40, 640, 280).data, q = b.getImageData(0, 40, 640, 280).data;
+  let sum = 0;
+  for (let i = 0; i < p.length; i += 4) sum += Math.abs(0.3 * (p[i] - q[i]) + 0.59 * (p[i + 1] - q[i + 1]) + 0.11 * (p[i + 2] - q[i + 2]));
+  __game.relief(false);
+  return sum / (p.length / 4);
+});
+check('at its flat end the relief shows the very picture of the flat game', jump < 2, jump.toFixed(2));
+await page.waitForTimeout(1700);
+check('and the flat game is back in under two seconds', await game(() => !__game.stage.layers));
+
+// In relief a window keeps its light: the shaft under each window, found where a view set by hand puts it, is as bright
+// as the flat game's at the same moment (it went out: the game's shaft had been made to give way to beams of the relief's
+// own, seen only from some angles).
+await game(() => __game.start(0));
+await page.waitForTimeout(400);
+await keys('KeyC');
+await page.waitForTimeout(1800);
+const shaft = await page.evaluate(async () => {
+  __game.relief(true);
+  await new Promise(done => setTimeout(done, 2600));
+  const st = __game.stage, cam = st.camera, fov = 36 * Math.PI / 180, dist = 180 / Math.tan(fov / 2), yaw = 0.25, pitch = 0.04;
+  const aim = [cam.x + 320, -(cam.y + 180), 0];
+  __game.direct({ aim, dist, fov, yaw, pitch });
+  for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame);
+  await new Promise(done => setTimeout(done, 0));
+  const deep = [...document.querySelectorAll('#tube canvas')].find(k => k.id === '' && k.style.display === 'block');
+  const a = Object.assign(document.createElement('canvas'), { width: 1920, height: 1080 }).getContext('2d', { willReadFrequently: true });
+  a.drawImage(deep, 0, 0);
+  const b = Object.assign(document.createElement('canvas'), { width: 640, height: 360 }).getContext('2d', { willReadFrequently: true });
+  const was = { layers: st.layers, filming: st.filming };
+  st.layers = null; st.filming = false; st.draw(b, __game.clock, false); Object.assign(st, was);
+  __game.direct(null); __game.relief(false);
+  const relief = a.getImageData(0, 0, 1920, 1080).data, flat = b.getImageData(0, 0, 640, 360).data;
+  const eye = [aim[0] + Math.sin(yaw) * dist * Math.cos(pitch), aim[1] + Math.sin(pitch) * dist, Math.cos(yaw) * dist * Math.cos(pitch)], f = 1 / Math.tan(fov / 2);
+  const unit = v => { const l = Math.hypot(...v); return v.map(k => k / l); }, cross = (p, q) => [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]], dot = (p, q) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
+  const back = unit([eye[0] - aim[0], eye[1] - aim[1], eye[2] - aim[2]]), side = unit(cross([0, 1, 0], back)), up = cross(back, side);
+  const lum = (d, i) => 0.3 * d[i] + 0.59 * d[i + 1] + 0.11 * d[i + 2];
+  let sum = 0, n = 0;
+  for (const w of st.windows) for (let y = w.y + 70; y < w.y + 110; y += 2) for (let x = w.x + 84; x < w.x + 124; x += 2) {
+    if (x < cam.x || x >= cam.x + 640 || y < cam.y + 40 || y >= cam.y + 320) continue;
+    const r = [x - eye[0], -y - eye[1], 6 - eye[2]], far = -dot(r, back);
+    const sx = Math.floor((dot(r, side) * f / (16 / 9) / far * 0.5 + 0.5) * 1920), sy = Math.floor((1 - (dot(r, up) * f / far * 0.5 + 0.5)) * 1080);
+    if (sx < 0 || sy < 0 || sx >= 1920 || sy >= 1080) continue;
+    sum += lum(relief, (sy * 1920 + sx) * 4) - lum(flat, ((y - Math.round(cam.y)) * 640 + x - Math.round(cam.x)) * 4); n++;
+  }
+  return n ? sum / n : NaN;
+});
+check('in relief a window keeps its light, no more and no less', Math.abs(shaft) < 8, shaft.toFixed(1));
+
+// The film of leaving: a level won draws back into its model, behind the time it was won in; the next level ends it.
+await game(() => __game.start(4));
+await page.waitForTimeout(400);
+await keys('KeyC');
+await page.waitForTimeout(1600);
+await game(() => { __game.world.state = 'won'; });
+await page.waitForTimeout(2600);
+const leaving = await game(() => ({ out: !!__game.film?.out, seen: [...document.querySelectorAll('#tube canvas')].some(k => k.id === '' && k.style.display === 'block') }));
+check('a level won draws back into its model', leaving.out && leaving.seen, JSON.stringify(leaving));
+await page.locator('#tube').screenshot({ path: 'tests/e2e/out/leaving.png' });
+for (const k of ['KeyR', 'KeyE', 'KeyN']) await keys(k);
+check('typing a name behind it does not hurry it', await game(() => !!__game.film?.out && !__game.film.hurry));
+await game(() => __game.start(0));
+await page.waitForTimeout(200);
+check('the next level ends the film of leaving', await game(() => !__game.film?.out));
+
+// A level asked for by the address (?level=, as a link to one level does) begins at once, its film with it.
+{
+  const direct = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  const failed = [];
+  direct.on('pageerror', e => failed.push(e.message));
+  await direct.goto(pathToFileURL('index.html').href + '?level=2');
+  const began = await direct.waitForFunction(() => window.__game && __game.scene === 'play' && __game.level === 1, null, { timeout: 15000 }).then(() => true, () => false);
+  const shown = await direct.evaluate(() => document.getElementById('error')?.textContent ?? '').catch(() => '');
+  check('a level asked for by the address begins at once', began && failed.length === 0, JSON.stringify({ began, failed, shown }));
+  await direct.close();
 }
 
 check('no error in the console, no file missing', errors.length === 0, errors.join(' | '));

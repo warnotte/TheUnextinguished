@@ -11,6 +11,9 @@ import { hintFor } from './hints';
 import { HINT_TIME } from './render/hud';
 import { type Frame, Input, moveLetters } from './input';
 import { VERSION } from './version';
+import { lightMode } from './render/lightgl';
+import { Relief } from './render/relief';
+import { probe } from './render/lighting';
 import { KIND_NAMES } from './level/kinds';
 import { type Level, parseLevel } from './level/tiled';
 import { LEVEL_NAMES, LEVELS } from './levels';
@@ -22,7 +25,7 @@ import { centered } from './render/text';
 import { Tube } from './render/tube';
 import { TouchPad } from './touch';
 import { bestRun, keepBest, Recorder } from './replay';
-import { detail, nextDetail } from './render/detail';
+import { detail, FULL, nextDetail } from './render/detail';
 import { drawOverture, overtureSounds } from './render/overture';
 import { Storm } from './render/storm';
 import { drawCredits, drawEnd, drawOptions, drawTitle, keyboard } from './render/title';
@@ -108,6 +111,10 @@ function run(assets: Assets, levels: Level[]): void {
   let world: World | null = null, stage: Stage | null = null;
   let recorder = new Recorder();                    // the run being played, pose by pose: the best of a level is shown again
   let last = 0, bank = 0, clock = 0, paused = false;
+  let lastLevel = -1;                    // the level last come into: coming back to it (after a death) plays no film
+  let comingIn = false;                  // the film of coming in is to begin with the next frame drawn
+  let leftLevel = false;                 // a level was left: a film of leaving it ends with the next frame drawn
+  let lighting: { room: HTMLCanvasElement; step(): boolean; out?: boolean } | null = null;     // the whole level being lit for a film, a screen a frame
   let letGo = false;                     // while a level waits: every key that was held as it started has been let go
   // The trial mode ("?test"): a board of its own, with a few names on it, and N to win a level at once.
   const trial = testMode(location.search);
@@ -151,6 +158,7 @@ function run(assets: Assets, levels: Level[]): void {
     for (const st of [stage, scenery, ending]) if (st) st.ash = ashen();
     if (world) { world.mercy = settings.difficulty === 'easy' ? 0.5 : 1; if (world.mercy < 1) { levelEased = true; runEased = true; } }
     if (changed === 'sounds') sound.play('hit');                            // to hear how loud the sounds now are
+    if (changed === 'view') seeAs(settings.view);
   };
   // The jukebox: every tune of the game, under the name of its place. What it plays is heard while the options are
   // open; when they close the place has its own tune again.
@@ -198,8 +206,12 @@ function run(assets: Assets, levels: Level[]): void {
     paused = false; sound.hush(false); bank = 0;
     // The level waits for the hero's first move; not the demo, which nobody plays.
     world.waiting = !demo; letGo = false;
+    lighting = null; leftLevel = true;
+    if (!demo && i !== lastLevel) comingIn = true;
+    if (!demo) lastLevel = i;
   };
   const show = (s: 'title' | 'end' | 'credits'): void => {
+    lastLevel = -1;
     if (s === 'credits') { scene = s; sceneT = 0; return; }        // over the end, at dawn, to its tune
     leave();
     scene = s; sceneT = 0;
@@ -223,7 +235,36 @@ function run(assets: Assets, levels: Level[]): void {
   };
   const startDemo = (): void => { if (demoLevels.length) start(demoLevels[demoTurn++ % demoLevels.length], true); idleT = 0; };
   if (asked === null) show('title'); else { fromTitle = false; start(asked); }
-  (window as any).__game = { version: VERSION, get titleStorm() { return titleStorm; }, get hints() { return [...hintsSeen]; }, demo: startDemo, get pauseAt() { return pauseMenu.line; }, get reached() { return reached; }, get startAt() { return startAt; }, get options() { return options; }, get settings() { return settings; }, get world() { return world; }, get scene() { return scene; }, get detail() { return detail.level; }, get paused() { return paused; }, get level() { return index; }, get run() { return tally; }, get stage() { return stage; }, get naming() { return naming; }, board, scenery, sound, start };
+  // The experiment: which lays the light, the graphics card or the canvas (?light=canvas); T switches while playing (L is the guard).
+  if (new URLSearchParams(location.search).get('light') === 'canvas') lightMode.gl = false;
+  // The relief: VIEW in the options, or B, sets the game in depth, and back; it is kept. U brings out the stone under the lamps, or not (flat or in relief alike).
+  let relief: Relief | null = null;
+  // The film of coming into a level: the whole level lit as a model, then the view coming down to the hero.
+  const comeIn = (st: Stage): void => {
+    if (!relief) { try { relief = new Relief(document.getElementById('tube')!); } catch (err) { console.warn('no relief:', err); return; } }
+    if (relief.ok) lighting = st.lightRoom(relief.layers);
+  };
+  function seeAs(view: 'flat' | 'relief'): void {
+    if (view === 'relief' && !relief) { try { relief = new Relief(document.getElementById('tube')!); } catch (err) { console.warn('no relief:', err); return; } }
+    if (relief) relief.on = view === 'relief';
+  }
+  window.addEventListener('keydown', e => {
+    if (e.code !== 'KeyU' || e.repeat) return;
+    lightMode.bumps = !lightMode.bumps;
+    hint = { text: lightMode.bumps ? 'STONE UNDER THE LAMPS: ON' : 'STONE UNDER THE LAMPS: OFF', t: 0 };
+  });
+  window.addEventListener('keydown', e => {
+    if (e.code !== 'KeyB' || e.repeat || options || naming) return;
+    apply({ ...settings, view: settings.view === 'relief' ? 'flat' : 'relief' }, 'view');
+    hint = { text: settings.view === 'relief' ? 'RELIEF' : 'FLAT', t: 0 };
+  });
+  if (settings.view === 'relief') seeAs('relief');
+  window.addEventListener('keydown', e => {
+    if (e.code !== 'KeyT' || e.repeat) return;
+    lightMode.gl = !lightMode.gl;
+    hint = { text: lightMode.gl ? 'LIGHT: GRAPHICS CARD' : 'LIGHT: CANVAS', t: 0 };
+  });
+  (window as any).__game = { direct: (pose: unknown) => { if (relief) relief.directed = pose as Relief['directed']; }, get film() { return relief?.cinema ?? null; }, get clock() { return clock; }, lightMode, probe, relief: (on: boolean) => { if (!relief) relief = new Relief(document.getElementById('tube')!); relief.on = on; return relief; }, version: VERSION, get titleStorm() { return titleStorm; }, get hints() { return [...hintsSeen]; }, demo: startDemo, get pauseAt() { return pauseMenu.line; }, get reached() { return reached; }, get startAt() { return startAt; }, get options() { return options; }, get settings() { return settings; }, get world() { return world; }, get scene() { return scene; }, get detail() { return detail.level; }, get paused() { return paused; }, get level() { return index; }, get run() { return tally; }, get stage() { return stage; }, get naming() { return naming; }, board, scenery, sound, start };
 
   // The title and the end: the place lives on, nobody plays in it.
   const showScene = (c: Frame, elapsed: number): void => {
@@ -312,6 +353,15 @@ function run(assets: Assets, levels: Level[]): void {
     }
     st.collisions = collisions;
     st.pauseAt = pauseMenu.line;
+    if (leftLevel) { leftLevel = false; if (relief) relief.cinema = null; }
+    if (comingIn) { comingIn = false; lighting = null; comeIn(st); }
+    // The level won: it draws back into a model behind the time it was won in, lit as it is left.
+    if (w.state === 'won' && scene === 'play' && relief?.ok && !relief.cinema?.out && !lighting?.out) lighting = { ...st.lightRoom(relief.layers), out: true };
+    if (lighting && relief && lighting.step()) { if (lighting.out) relief.goOut(lighting.room); else relief.comeIn(lighting.room); lighting = null; }
+    st.layers = relief && relief.ok && relief.wants(st.closing) ? relief.layers : null;
+    st.filming = !!st.layers && !!relief?.cinema;
+    // A key hurries the film of coming in; not the film of leaving, behind which a name may be typed.
+    if (relief?.cinema && !relief.cinema.out && c.any && relief.cinema.t > 0.3) relief.cinema.hurry = true;
     // A hint for a beginner, when the moment comes; not in the demo, nor when they are silenced.
     if (hint && !paused && !w.waiting) { hint.t += elapsed; if (hint.t > HINT_TIME) hint = null; }
     if (!hint && !paused && scene === 'play' && settings.hints) {
@@ -322,10 +372,12 @@ function run(assets: Assets, levels: Level[]): void {
     st.draw(g, clock, paused && !options);
     if (options) drawOptions(g, clock, options, sound.musicOn);
     if (trial) text(g, 'TEST  N WINS THE LEVEL', 16, VIEW_H - 20, '#ff8a2a');
+    if (st.layers && relief) relief.draw(w.grid, st.drawnAt[0], st.drawnAt[1], w.hero.vx, w.hero.x + w.hero.w / 2, g.canvas, elapsed, st.skyHoles, st.planes, w.level.settings.water, st.painted, st.closing, w.level.settings.rain || !!w.level.settings.snow, st.feetDark, st.lamps);
   };
 
   // The picture just drawn, on the glass of the old tube; if the browser refuses it, the page's lines take over.
   const glaze = (): void => {
+    if (relief) { if (!relief.drew) relief.hide(); relief.drew = false; }
     if (settings.screen === 'sharp' || !tube?.ok) return;
     tube.draw();
     if (!tube.ok) screenAs(settings.screen);

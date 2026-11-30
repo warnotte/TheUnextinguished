@@ -14,13 +14,13 @@ const NO_PAD: PadPresses = { up: false, down: false, left: false, right: false, 
 describe('the options, kept in the browser', () => {
   it('are the defaults in an empty store', () => {
     expect(loadOptions(store())).toEqual(DEFAULT_OPTIONS);
-    expect(DEFAULT_OPTIONS).toEqual({ music: 7, sounds: 7, blood: 'red', difficulty: 'normal', hints: true, screen: 'sharp', rival: true });
+    expect(DEFAULT_OPTIONS).toEqual({ music: 7, sounds: 7, blood: 'red', difficulty: 'normal', hints: true, screen: 'sharp', rival: true, view: 'flat' });
   });
 
   it('come back as they were saved', () => {
     const s = store();
-    saveOptions(s, { music: 3, sounds: 10, blood: 'ash', difficulty: 'easy', hints: false, screen: 'c64', rival: false });
-    expect(loadOptions(s)).toEqual({ music: 3, sounds: 10, blood: 'ash', difficulty: 'easy', hints: false, screen: 'c64', rival: false });
+    saveOptions(s, { music: 3, sounds: 10, blood: 'ash', difficulty: 'easy', hints: false, screen: 'c64', rival: false, view: 'relief' });
+    expect(loadOptions(s)).toEqual({ music: 3, sounds: 10, blood: 'ash', difficulty: 'easy', hints: false, screen: 'c64', rival: false, view: 'relief' });
   });
 
   it('fall back to the defaults, value by value, when what was kept cannot be read', () => {
@@ -57,7 +57,7 @@ describe('the options screen', () => {
   });
 
   it('turns the levels up and down, within 0 and 10, and says what changed', () => {
-    const m = new OptionsMenu({ music: 10, sounds: 7, blood: 'red', difficulty: 'normal', hints: true, screen: 'sharp', rival: true });
+    const m = new OptionsMenu({ music: 10, sounds: 7, blood: 'red', difficulty: 'normal', hints: true, screen: 'sharp', rival: true, view: 'flat' });
     m.right();
     expect(m.options.music).toBe(10);
     expect(m.changed).toBeNull();

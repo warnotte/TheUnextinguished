@@ -5,7 +5,7 @@
   var SCREEN_NAMES = { sharp: "SHARP", tube: "OLD TUBE", amstrad: "AMSTRAD CPC", c64: "COMMODORE 64", gameboy: "GAME BOY" };
   var LEVELS = 10;
   var MIDDLE = 7;
-  var DEFAULT_OPTIONS = Object.freeze({ music: MIDDLE, sounds: MIDDLE, blood: "red", difficulty: "normal", hints: true, screen: "sharp", rival: true });
+  var DEFAULT_OPTIONS = Object.freeze({ music: MIDDLE, sounds: MIDDLE, blood: "red", difficulty: "normal", hints: true, screen: "sharp", rival: true, view: "flat" });
   var KEY = "unextinguished.options";
   function loadOptions(store, touch2 = false) {
     let kept = null;
@@ -23,17 +23,18 @@
       difficulty: o.difficulty === "easy" || o.difficulty === "normal" ? o.difficulty : touch2 ? "easy" : DEFAULT_OPTIONS.difficulty,
       hints: typeof o.hints === "boolean" ? o.hints : DEFAULT_OPTIONS.hints,
       rival: typeof o.rival === "boolean" ? o.rival : DEFAULT_OPTIONS.rival,
+      view: o.view === "relief" ? "relief" : "flat",
       // An earlier game kept only whether the screen was an old tube: a yes or a no.
       screen: SCREENS.includes(o.screen) ? o.screen : o.crt === true ? "tube" : DEFAULT_OPTIONS.screen
     };
   }
   function saveOptions(store, o) {
-    store.set(KEY, JSON.stringify({ music: o.music, sounds: o.sounds, blood: o.blood, difficulty: o.difficulty, hints: o.hints, screen: o.screen, rival: o.rival }));
+    store.set(KEY, JSON.stringify({ music: o.music, sounds: o.sounds, blood: o.blood, difficulty: o.difficulty, hints: o.hints, screen: o.screen, rival: o.rival, view: o.view }));
   }
   function levelGain(level) {
     return (level / MIDDLE) ** 2;
   }
-  var OPTION_LINES = ["MUSIC", "SOUNDS", "BLOOD", "DIFFICULTY", "HINTS", "SCREEN", "BEST RUN", "JUKEBOX", "BACK"];
+  var OPTION_LINES = ["MUSIC", "SOUNDS", "BLOOD", "DIFFICULTY", "HINTS", "SCREEN", "BEST RUN", "JUKEBOX", "VIEW", "BACK"];
   function jukebox(titleTune, levels) {
     const out = [{ title: "THE TITLE", tune: titleTune, intro: "" }];
     for (const l of levels) if (l.music && !out.some((t) => t.tune === l.music)) out.push({ title: l.title, tune: l.music, intro: l.intro });
@@ -75,7 +76,7 @@
     /** Jump or A: the blood or the difficulty turns, BACK closes; on a level it does nothing. */
     confirm() {
       this.changed = null;
-      if (["BLOOD", "DIFFICULTY", "HINTS", "SCREEN", "BEST RUN", "JUKEBOX"].includes(OPTION_LINES[this.line])) this.turn(1);
+      if (["BLOOD", "DIFFICULTY", "HINTS", "SCREEN", "BEST RUN", "JUKEBOX", "VIEW"].includes(OPTION_LINES[this.line])) this.turn(1);
       else if (OPTION_LINES[this.line] === "BACK") this.done = true;
     }
     back() {
@@ -104,6 +105,9 @@
       } else if (what === "BEST RUN") {
         o.rival = !o.rival;
         this.changed = "rival";
+      } else if (what === "VIEW") {
+        o.view = o.view === "flat" ? "relief" : "flat";
+        this.changed = "view";
       } else if (what === "JUKEBOX" && this.tunes.length) {
         this.at = (this.at + by + this.tunes.length) % this.tunes.length;
         this.changed = "tune";
@@ -1715,7 +1719,7 @@
   }
 
   // src/version.ts
-  var VERSION = true ? "V39" : "DEV";
+  var VERSION = true ? "V40" : "DEV";
 
   // src/render/title.ts
   var FIRE = ["#fff3c4", "#ffc93c", "#ff8a2a", "#e0401c"];
@@ -1914,7 +1918,7 @@
   }
   var OPTIONS_HINT = "ARROWS CHOOSE AND CHANGE  O BACK";
   function drawOptions(g2, t, menu, musicOn) {
-    const px = 150, pw = 340, ph = 64 + OPTION_LINES.length * 22, py = Math.round(222 - ph / 2);
+    const ROW = 20, px = 150, pw = 340, ph = 64 + OPTION_LINES.length * ROW, py = Math.round(222 - ph / 2);
     g2.fillStyle = "rgba(10,8,20,0.94)";
     g2.fillRect(px, py, pw, ph);
     g2.strokeStyle = "rgba(154,143,192,0.8)";
@@ -1923,7 +1927,7 @@
     centered(g2, "OPTIONS", py + 12, GOLD);
     const o = menu.options;
     OPTION_LINES.forEach((what, i) => {
-      const y = py + 36 + i * 22, here = i === menu.line;
+      const y = py + 36 + i * ROW, here = i === menu.line;
       if (here && blink(t * 2)) text(g2, ">", px + 22, y, GOLD);
       text(g2, what, px + 38, y, here ? GOLD : PALE);
       const vx = px + 150;
@@ -1946,6 +1950,7 @@
       else if (what === "HINTS") text(g2, o.hints ? "ON" : "OFF", vx, y, o.hints ? PALE : DIM);
       else if (what === "SCREEN") text(g2, SCREEN_NAMES[o.screen], vx, y, o.screen === "sharp" ? PALE : "#9fe0ff");
       else if (what === "BEST RUN") text(g2, o.rival ? "SHOWN" : "HIDDEN", vx, y, o.rival ? PALE : DIM);
+      else if (what === "VIEW") text(g2, o.view === "relief" ? "RELIEF" : "FLAT", vx, y, o.view === "relief" ? GOLD : PALE);
       else if (what === "JUKEBOX") text(g2, menu.playing?.title ?? "-", vx, y, here ? GOLD : PALE);
     });
     const machines = OPTION_LINES[menu.line] === "JUKEBOX" && menu.playing ? globalThis.MUSIC_CHIPS?.[menu.playing.tune] ?? "" : "";
@@ -2774,6 +2779,1194 @@
     }
   };
 
+  // src/render/lightgl.ts
+  var lightMode = { gl: true, bumps: true };
+  var BUMPS = { strength: 0.7, height: 22, lamps: 16 };
+  function pairs(sigma) {
+    const w = gaussian(sigma), weights = [], offsets = [];
+    for (let k = 1; k < w.length; k += 2) {
+      const a = w[k], b = w[k + 1] ?? 0;
+      weights.push(a + b);
+      offsets.push((k * a + (k + 1) * b) / (a + b));
+    }
+    return { middle: w[0], weights, offsets };
+  }
+  function gaussian(sigma) {
+    const reach2 = Math.ceil(sigma * 3), w = [];
+    for (let i = 0; i <= reach2; i++) w.push(Math.exp(-(i * i) / (2 * sigma * sigma)));
+    const sum = w.reduce((s, x, i) => s + (i ? 2 * x : x), 0);
+    return w.map((x) => x / sum);
+  }
+  var HEAD = `#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+`;
+  var VERTEX = `attribute vec2 a_pos; void main() { gl_Position = vec4(a_pos, 0.0, 1.0); }`;
+  var blurShader = (count, two) => `${HEAD}
+#define PAIRS ${count}
+uniform sampler2D u_a;
+${two ? "uniform sampler2D u_b;" : ""}
+uniform vec2 u_out;
+uniform vec2 u_dir;
+uniform float u_w0;
+uniform float u_w[PAIRS];
+uniform float u_o[PAIRS];
+uniform float u_flip;       // 1: written to the page's canvas, its rows from the top of the viewport
+uniform vec2 u_origin;
+vec4 at(vec2 p) {
+  if (p.x < 0.0 || p.y < 0.0 || p.x > u_out.x || p.y > u_out.y) return vec4(0.0);
+  vec2 uv = p / u_out;
+  return ${two ? "min(texture2D(u_a, uv) + texture2D(u_b, uv), 1.0)" : "texture2D(u_a, uv)"};
+}
+void main() {
+  vec2 p = gl_FragCoord.xy - u_origin;
+  if (u_flip > 0.5) p.y = u_out.y - p.y;
+  vec4 s = at(p) * u_w0;
+  for (int i = 0; i < PAIRS; i++) { vec2 d = u_dir * u_o[i]; s += (at(p + d) + at(p - d)) * u_w[i]; }
+  gl_FragColor = s;
+}`;
+  var COMBINE = `${HEAD}
+uniform sampler2D u_base;
+uniform sampler2D u_keep;
+uniform sampler2D u_fire;
+uniform sampler2D u_cool;
+uniform vec2 u_size;
+uniform float u_which;
+void main() {
+  vec2 uv = gl_FragCoord.xy / u_size;
+  vec3 fire = texture2D(u_fire, uv).rgb;
+  if (u_which > 0.5) { gl_FragColor = vec4(fire * fire, 1.0); return; }
+  vec4 b = texture2D(u_base, uv);
+  vec3 base = b.a > 0.0 ? b.rgb / b.a : vec3(0.0);
+  gl_FragColor = vec4(min(base + fire + texture2D(u_cool, uv).rgb, 1.0) * texture2D(u_keep, uv).a, 1.0);
+}`;
+  var FINAL = `${HEAD}
+uniform sampler2D u_pic;
+uniform sampler2D u_lit;
+uniform sampler2D u_hot;
+uniform sampler2D u_cool;
+uniform sampler2D u_grid;
+uniform vec2 u_view;
+uniform vec2 u_map;
+uniform float u_margin;
+uniform float u_originY;
+uniform float u_over;
+uniform float u_wash;
+uniform float u_coolWash;
+uniform float u_sheen;
+uniform float u_wet;
+uniform vec2 u_camTile;
+uniform vec2 u_camIn;
+uniform vec2 u_cells;
+uniform sampler2D u_normals;
+uniform vec2 u_room;
+uniform vec2 u_cam;
+uniform float u_bumps;
+uniform vec4 u_lamp[${BUMPS.lamps}];
+uniform vec3 u_glow[${BUMPS.lamps}];
+// The stone brought out under the lamps: what faces a lamp more than flat stone would takes more of its light, what
+// turns from it less. Flat stone is left as the light has it.
+float bumps(vec2 p) {
+  vec2 w = p + u_cam;
+  vec3 n = texture2D(u_normals, (floor(w) + 0.5) / u_room).xyz * 2.0 - 1.0;
+  n = normalize(vec3(n.xy, max(n.z, 0.2)));
+  float more = 0.0;
+  for (int i = 0; i < ${BUMPS.lamps}; i++) {
+    float r = u_lamp[i].z;
+    if (r <= 0.0) continue;
+    vec3 d = vec3(u_lamp[i].xy - w, ${BUMPS.height.toFixed(1)});
+    float q = clamp(1.0 - dot(d.xy, d.xy) / (r * r), 0.0, 1.0);
+    vec3 l = normalize(d);
+    more += dot(u_glow[i], vec3(0.33)) * q * q * (max(dot(n, l), 0.0) - l.z);
+  }
+  return clamp(1.0 + ${BUMPS.strength.toFixed(2)} * more, 0.82, 1.22);
+}
+float stone(vec2 c) { return step(0.5, texture2D(u_grid, (c + 0.5) / u_cells).r); }
+// How much of the light the edge of the stone catches at this pixel: the line over a floor, and fainter the line under it.
+float edge(vec2 p) {
+  vec2 q = p + u_camIn, c = u_camTile + floor(q / ${TILE.toFixed(1)});
+  float y = q.y - floor(q / ${TILE.toFixed(1)}).y * ${TILE.toFixed(1)};
+  if (c.x < 0.0 || c.x >= u_cells.x) return 0.0;
+  if (y > ${(TILE - 1.5).toFixed(1)}) { vec2 b = c + vec2(0.0, 1.0); return b.y >= 1.0 && b.y < u_cells.y ? stone(b) * (1.0 - stone(c)) : 0.0; }
+  if (y < 0.5) return c.y >= 1.0 && c.y < u_cells.y ? 0.4 * stone(c) * (1.0 - stone(c - vec2(0.0, 1.0))) : 0.0;
+  return 0.0;
+}
+void main() {
+  vec2 p = vec2(gl_FragCoord.x, u_view.y - (gl_FragCoord.y - u_originY));
+  vec3 pic = texture2D(u_pic, p / u_view).rgb;
+  vec2 m = (p + u_margin) / u_map;
+  vec3 lit = texture2D(u_lit, m).rgb, hot = texture2D(u_hot, m).rgb, cool = texture2D(u_cool, m).rgb;
+  vec3 o = pic * lit;
+  if (u_bumps > 0.5) o *= bumps(floor(p));
+  o += u_over * pic * hot * (1.0 - o);
+  o += u_wash * hot * (1.0 - o);
+  o += u_coolWash * cool * (1.0 - o);
+  float e = edge(floor(p));
+  if (e > 0.0) o += u_sheen * e * min(hot + u_wet * 0.6 * cool, 1.0) * (1.0 - o);
+  gl_FragColor = vec4(o, 1.0);
+}`;
+  var LightGL = class {
+    constructor(margin, res) {
+      this.margin = margin;
+      this.res = res;
+      this.w = (VIEW_W + margin * 2) / res;
+      this.h = (VIEW_H + margin * 2) / res;
+      this.aw = this.w / 2;
+      this.ah = this.h / 2;
+      this.canvas = Object.assign(document.createElement("canvas"), { width: VIEW_W, height: VIEW_H + this.ah });
+      const gl = this.canvas.getContext("webgl", { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: true });
+      if (!gl) throw new Error("no WebGL");
+      this.gl = gl;
+      this.canvas.addEventListener("webglcontextlost", () => {
+        this.ok = false;
+      });
+      const buf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+      this.progs = {
+        soft: this.program(blurShader(pairs(1.5).weights.length, false)),
+        airSum: this.program(blurShader(pairs(3).weights.length, true)),
+        air: this.program(blurShader(pairs(3).weights.length, false)),
+        combine: this.program(COMBINE),
+        final: this.program(FINAL)
+      };
+      const tex = () => {
+        const t = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, t);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        return t;
+      };
+      this.inputs = { picture: tex(), fire: tex(), cool: tex(), base: tex(), black: tex(), grid: tex(), normals: tex() };
+      for (const t of [this.inputs.picture, this.inputs.grid, this.inputs.normals]) {
+        gl.bindTexture(gl.TEXTURE_2D, t);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      }
+      gl.bindTexture(gl.TEXTURE_2D, this.inputs.black);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 0]));
+      for (let i = 0; i < 9; i++) {
+        const t = tex();
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, i === 8 ? this.aw : this.w, i === 8 ? this.ah : this.h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+        const fb = gl.createFramebuffer();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+        if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error("framebuffer incomplete");
+        this.targets.push({ tex: t, fb });
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      if (gl.getError() !== gl.NO_ERROR) throw new Error("WebGL error while setting up");
+    }
+    margin;
+    res;
+    ok = true;
+    canvas;
+    gl;
+    w;
+    h;
+    progs;
+    aw;
+    // the light in the air: half the size of the maps
+    ah;
+    inputs;
+    sized = /* @__PURE__ */ new Map();
+    targets = [];
+    grid = null;
+    normalsFrom = null;
+    cells = [1, 1];
+    weights = /* @__PURE__ */ new Map();
+    program(fragment) {
+      const gl = this.gl;
+      const shader = (type, src) => {
+        const s = gl.createShader(type);
+        gl.shaderSource(s, src);
+        gl.compileShader(s);
+        if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) ?? "shader");
+        return s;
+      };
+      const p = gl.createProgram();
+      gl.attachShader(p, shader(gl.VERTEX_SHADER, VERTEX));
+      gl.attachShader(p, shader(gl.FRAGMENT_SHADER, fragment));
+      gl.bindAttribLocation(p, 0, "a_pos");
+      gl.linkProgram(p);
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) ?? "program");
+      return { p, u: /* @__PURE__ */ new Map() };
+    }
+    use(prog, values) {
+      const gl = this.gl;
+      gl.useProgram(prog.p);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+      let unit = 0;
+      for (const [name2, v] of Object.entries(values)) {
+        if (!prog.u.has(name2)) prog.u.set(name2, gl.getUniformLocation(prog.p, name2));
+        const at = prog.u.get(name2);
+        if (at === null) continue;
+        if (v instanceof WebGLTexture) {
+          gl.activeTexture(gl.TEXTURE0 + unit);
+          gl.bindTexture(gl.TEXTURE_2D, v);
+          gl.uniform1i(at, unit++);
+        } else if (typeof v === "number") gl.uniform1f(at, v);
+        else if (name2 === "u_lamp[0]") gl.uniform4fv(at, v);
+        else if (name2 === "u_glow[0]") gl.uniform3fv(at, v);
+        else if (name2.endsWith("[0]")) gl.uniform1fv(at, v);
+        else if (v.length === 2) gl.uniform2f(at, v[0], v[1]);
+        else gl.uniform1fv(at, v);
+      }
+    }
+    draw(target, x, y, w, h) {
+      const gl = this.gl;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, target ? target.fb : null);
+      gl.viewport(x, y, w, h);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
+    upload(t, source) {
+      const gl = this.gl, size = `${source.width}x${source.height}`;
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+      if (this.sized.get(t) === size) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, source);
+      else {
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+        this.sized.set(t, size);
+      }
+    }
+    /** The stone of the level, a cell to a texel: where the edge of the floors is. Sent again only for a new level. */
+    useGrid(cells, cols, rows) {
+      if (this.grid === cells) return;
+      const gl = this.gl;
+      gl.bindTexture(gl.TEXTURE_2D, this.inputs.grid);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, cols, rows, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, cells);
+      this.grid = cells;
+      this.cells = [cols, rows];
+    }
+    /** Lays the light on the picture of one frame. The result is in `canvas`: the picture on top, the light in the air under it. */
+    compose(f) {
+      const gl = this.gl, { w, h } = this, T = this.targets;
+      this.upload(this.inputs.picture, f.picture);
+      this.upload(this.inputs.fire, f.fire);
+      this.upload(this.inputs.cool, f.cool);
+      this.upload(this.inputs.base, f.base);
+      const soft2 = pairs(f.soft), air = pairs(f.airSoft / 2);
+      const blur = (prog, p, a, b, dir, to5, size) => {
+        this.use(prog, { u_a: a, ...b ? { u_b: b } : {}, u_out: size, u_dir: dir, u_w0: p.middle, "u_w[0]": p.weights, "u_o[0]": p.offsets, u_flip: to5 ? 0 : 1, u_origin: [0, 0] });
+        this.draw(to5, 0, 0, size[0], size[1]);
+      };
+      blur(this.progs.soft, soft2, this.inputs.fire, null, [1, 0], T[0], [w, h]);
+      blur(this.progs.soft, soft2, this.inputs.cool, null, [1, 0], T[1], [w, h]);
+      blur(this.progs.soft, soft2, this.inputs.base, null, [1, 0], T[2], [w, h]);
+      blur(this.progs.soft, soft2, T[0].tex, null, [0, 1], T[3], [w, h]);
+      blur(this.progs.soft, soft2, T[1].tex, null, [0, 1], T[4], [w, h]);
+      blur(this.progs.soft, soft2, T[2].tex, null, [0, 1], T[5], [w, h]);
+      this.use(this.progs.combine, { u_base: this.inputs.base, u_keep: T[5].tex, u_fire: T[3].tex, u_cool: T[4].tex, u_size: [w, h], u_which: 0 });
+      this.draw(T[6], 0, 0, w, h);
+      this.use(this.progs.combine, { u_base: this.inputs.base, u_keep: T[5].tex, u_fire: T[3].tex, u_cool: T[4].tex, u_size: [w, h], u_which: 1 });
+      this.draw(T[7], 0, 0, w, h);
+      blur(this.progs.airSum, air, T[3].tex, T[4].tex, [1, 0], T[8], [this.aw, this.ah]);
+      blur(this.progs.air, air, T[8].tex, null, [0, 1], null, [this.aw, this.ah]);
+      const bumping = !!f.normals && lightMode.bumps;
+      if (f.normals && f.normals !== this.normalsFrom) {
+        gl.bindTexture(gl.TEXTURE_2D, this.inputs.normals);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, f.normals);
+        this.normalsFrom = f.normals;
+      }
+      const cx = f.camX + VIEW_W / 2, cy = f.camY + VIEW_H / 2;
+      const near = [...f.lamps].sort((a, b) => Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy)).slice(0, BUMPS.lamps);
+      const lamp = new Float32Array(BUMPS.lamps * 4), glow = new Float32Array(BUMPS.lamps * 3);
+      near.forEach((l, i) => {
+        lamp.set([l.x, l.y, l.radius * 1.2, 0], i * 4);
+        glow.set([l.color[0] / 255 * l.strength, l.color[1] / 255 * l.strength, l.color[2] / 255 * l.strength], i * 3);
+      });
+      const camTile = [Math.floor(f.camX / TILE), Math.floor(f.camY / TILE)];
+      this.use(this.progs.final, {
+        u_pic: this.inputs.picture,
+        u_lit: T[6].tex,
+        u_hot: T[7].tex,
+        u_cool: T[4].tex,
+        u_grid: this.inputs.grid,
+        u_view: [VIEW_W, VIEW_H],
+        u_map: [VIEW_W + f.margin * 2, VIEW_H + f.margin * 2],
+        u_margin: f.margin,
+        u_originY: this.ah,
+        u_over: f.over,
+        u_wash: f.wash,
+        u_coolWash: f.coolWash,
+        u_sheen: f.sheen,
+        u_wet: f.wet ? 1 : 0,
+        u_camTile: camTile,
+        u_camIn: [f.camX - camTile[0] * TILE, f.camY - camTile[1] * TILE],
+        u_cells: this.cells,
+        u_normals: this.inputs.normals,
+        u_room: f.normals ? [f.normals.width, f.normals.height] : [1, 1],
+        u_cam: [f.camX, f.camY],
+        u_bumps: bumping ? 1 : 0,
+        "u_lamp[0]": Array.from(lamp),
+        "u_glow[0]": Array.from(glow)
+      });
+      this.draw(null, 0, this.ah, VIEW_W, VIEW_H);
+      if (gl.isContextLost()) this.ok = false;
+    }
+    /** Where the light in the air is in `canvas`. */
+    get airRect() {
+      return [0, VIEW_H, this.aw, this.ah];
+    }
+  };
+  var shared;
+  function lightGL(margin, res) {
+    if (shared === void 0) {
+      try {
+        shared = new LightGL(margin, res);
+      } catch (err) {
+        console.warn("the light stays with the canvas:", err);
+        shared = null;
+      }
+    }
+    return shared && shared.ok ? shared : null;
+  }
+
+  // src/render/cinema.ts
+  var INTRO = { hold: 1.2, fly: 3, hurry: 5 };
+  var FOV = { flat: 0.6, deep: 36 };
+  function viewFov(e) {
+    return (FOV.flat + (FOV.deep - FOV.flat) * e) * Math.PI / 180;
+  }
+  function easeRelief(k, on, dt) {
+    const step = ((on ? 1 : 0) - k) * Math.min(1, dt * 1.6);
+    return on ? k + step : Math.max(0, k + Math.min(step, -dt * 0.45));
+  }
+  function mixPose(a, b, w) {
+    if (w <= 0) return a;
+    if (w >= 1) return b;
+    const lerp = (x, y) => x + (y - x) * w;
+    const held = (p) => p.dist * Math.tan(p.fov / 2), fov = lerp(a.fov, b.fov);
+    return {
+      aim: [lerp(a.aim[0], b.aim[0]), lerp(a.aim[1], b.aim[1]), lerp(a.aim[2], b.aim[2])],
+      dist: Math.exp(lerp(Math.log(held(a)), Math.log(held(b)))) / Math.tan(fov / 2),
+      fov,
+      yaw: lerp(a.yaw, b.yaw),
+      pitch: lerp(a.pitch, b.pitch)
+    };
+  }
+  var PANORAMA = 4;
+  function wholeView(width, height, aspect, along = width / 2) {
+    const fov = 34 * Math.PI / 180, wide = width / height > PANORAMA;
+    const half = wide ? height * 0.75 : Math.max(height / 2, width / 2 / aspect) * (width / height > aspect ? 1.24 : 1.08);
+    return { aim: [wide ? along : width / 2, -height / 2, 0], dist: half / Math.tan(fov / 2), fov, yaw: wide ? -0.38 : -0.5, pitch: 0.3 };
+  }
+  function introWeight(t) {
+    const u = Math.max(0, Math.min(1, (t - INTRO.hold) / INTRO.fly));
+    return u * u * u * (u * (u * 6 - 15) + 10);
+  }
+  var OUTRO = { hold: 0.6, fly: 3.2 };
+  function outroWeight(t) {
+    const u = Math.max(0, Math.min(1, (t - OUTRO.hold) / OUTRO.fly));
+    return 1 - u * u * u * (u * (u * 6 - 15) + 10);
+  }
+  function bulletTime(zoom, most) {
+    return Math.max(0, Math.min(1, (zoom - 1) / (most - 1)));
+  }
+
+  // src/render/relief.ts
+  var WALL = -56;
+  var FRONT = 26;
+  var BODY = 6;
+  var LADDER2 = 4;
+  var SKY = -900;
+  var SKY_MIDDLE = -520;
+  var SKY_NEAR = -260;
+  var STANDING = -22;
+  var AIR2 = -12;
+  var RAIN_FAR = -40;
+  var RAIN_NEAR = 44;
+  var VIEW = { down: 0.13, towards: 0.09, lean: 0.11 };
+  var FINE = 3;
+  var AS_WALL = 2;
+  var AS_STONE = -1;
+  var AS_STANDING = -2;
+  var AS_LADDER = -3;
+  var AS_WATER = -4;
+  var THICK = { [AS_STANDING]: { slices: 7, apart: 2 }, [AS_STONE]: { slices: 7, apart: 3 } };
+  var PLANE_FACES = 1 + THICK[AS_STANDING].slices + 1 + THICK[AS_STONE].slices;
+  var VERTEX2 = `
+attribute vec3 a_pos; attribute vec2 a_at; attribute float a_shade; attribute vec2 a_fold;
+uniform mat4 u_vp;
+varying vec2 v_at; varying float v_shade; varying vec2 v_fold; varying float v_depth;
+varying vec3 v_pos;
+void main() {
+  v_pos = a_pos;
+  v_at = a_at; v_shade = a_shade; v_fold = a_fold; v_depth = ${FRONT.toFixed(1)} - a_pos.z;
+  gl_Position = u_vp * vec4(a_pos, 1.0);
+}`;
+  var FRAGMENT = `
+precision highp float;
+uniform sampler2D u_tex;
+uniform sampler2D u_ladders;   // the plane of each pixel of the room (src/render/frame.ts, planes)
+uniform sampler2D u_holes;     // where the room is open on the sky
+uniform float u_open;
+uniform float u_water;         // the height of the water's surface in the room, from its top
+uniform sampler2D u_painted;   // the room as painted, unlit: what is seen past the game's picture
+uniform vec3 u_ambient;
+uniform sampler2D u_whole;     // the whole level lit, for the model seen when one comes in
+uniform float u_live;          // 1: the game's own picture; less, the whole level in its place
+uniform vec3 u_eye;            // where the eye is, in the room
+uniform float u_deep;          // how much the stone stands out of itself (0: not at all)
+uniform float u_time;
+uniform vec2 u_cam;
+uniform vec2 u_room;
+varying vec2 v_at; varying float v_shade; varying vec2 v_fold; varying float v_depth;
+varying vec3 v_pos;
+#define LAMPS 16
+uniform vec4 u_lamp[LAMPS];    // where each of the game's lamps is in the room (x, y, z) and how far it reaches
+uniform vec3 u_glow[LAMPS];    // its colour, as strong as it is
+// How much light a face takes from the lamps, as it faces them: a lamp counts as much as it is near and faced.
+float faced(vec3 n) {
+  float sum = 0.12;
+  for (int i = 0; i < LAMPS; i++) {
+    float r = u_lamp[i].w;
+    if (r <= 0.0) continue;
+    vec3 d = u_lamp[i].xyz - v_pos;
+    float q = clamp(1.0 - dot(d, d) / (r * r), 0.0, 1.0);
+    sum += dot(u_glow[i], vec3(0.33)) * q * q * max(dot(n, normalize(d)), 0.0);
+  }
+  return sum;
+}
+void main() {
+  vec2 at = v_at;
+  float shade = v_shade;
+  if (shade < -3.5) {
+    // The surface of the water, lying in the depth of the room: near the eye it mirrors the wall high above it,
+    // near the wall the wall just above the water; shaken by ripples; tinted as the water is.
+    float back = ${(FRONT - WALL).toFixed(1)} - v_depth;
+    vec2 seen = vec2(at.x + sin(at.y * 0.33 + v_depth * 0.5 + u_time * 2.4) * 1.5, u_water - 1.0 - (${(FRONT - WALL).toFixed(1)} - back) * 0.8);
+    vec3 mirrored = texture2D(u_tex, clamp((seen - u_cam) / vec2(${VIEW_W.toFixed(1)}, ${VIEW_H.toFixed(1)}), 0.0, 1.0)).rgb;
+    gl_FragColor = vec4(mix(mirrored * 0.75, vec3(0.08, 0.2, 0.3), 0.5), 1.0);
+    return;
+  }
+  float plane = floor(texture2D(u_ladders, (floor(at) + 0.5) / u_room).r * 255.0 + 0.5);
+  if (shade < 0.0) { if (abs(plane + shade) > 0.5) discard; shade = 1.0 - 0.55 * (-v_shade - plane) / 0.4; }
+  else if (shade > 1.5) {
+    // Where the room is open, the wall is not: the sky far behind shows through.
+    if (u_open > 0.5 && texture2D(u_holes, (floor(at) + 0.5) / u_room).a > 0.5) discard;
+    // Where something stands out of the wall, the wall behind it is the wall nearest to it: beside it, above or below
+    // (behind a rung, the wall between two rungs).
+    if (plane > 0.5) {
+      for (int i = 1; i <= 48; i++) {
+        float d = float(i);
+        if (texture2D(u_ladders, (floor(at) + vec2(-d, 0.0) + 0.5) / u_room).r < 0.002) { at.x -= d; break; }
+        if (texture2D(u_ladders, (floor(at) + vec2(d, 0.0) + 0.5) / u_room).r < 0.002) { at.x += d; break; }
+        if (texture2D(u_ladders, (floor(at) + vec2(0.0, -d) + 0.5) / u_room).r < 0.002) { at.y -= d; break; }
+        if (texture2D(u_ladders, (floor(at) + vec2(0.0, d) + 0.5) / u_room).r < 0.002) { at.y += d; break; }
+      }
+    }
+    shade = 1.0;
+  }
+  float l = length(v_fold);
+  if (l > 0.0) at += (v_fold / l) * (l - abs(mod(v_depth, 2.0 * l) - l));
+  // A face that looks at the eye (the wall, the front of the stone and of the decor): the bright of the painted stone
+  // stands out of it, read aside as the eye looks at it aslant.
+  if (u_deep > 0.0 && length(v_fold) == 0.0 && (v_shade > 1.5 || abs(v_shade - floor(v_shade + 0.5)) < 0.01)) {
+    vec2 r = (floor(at) + 0.5) / u_room;
+    float height = dot(texture2D(u_painted, r).rgb, vec3(0.3, 0.59, 0.11)) * 2.2 - 0.5;
+    vec3 view = normalize(u_eye - v_pos);
+    vec2 shift = vec2(-view.x, view.y) / max(view.z, 0.6) * height * u_deep;
+    vec2 moved = at + shift * min(1.0, 2.0 / max(length(shift), 0.0001));
+    // Only within its own plane: read from aside, a ladder's rail would take the wall, and the wall the rail.
+    float there = floor(texture2D(u_ladders, (floor(moved) + 0.5) / u_room).r * 255.0 + 0.5);
+    if (abs(there - (v_shade > 1.5 ? 0.0 : plane)) < 0.5) at = moved;
+  }
+  vec2 uv = (at - u_cam) / vec2(${VIEW_W.toFixed(1)}, ${VIEW_H.toFixed(1)});
+  vec3 c;
+  if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) {
+    // Past the game's picture: the room as painted, in its ambient light; past the room, the dark.
+    vec2 r = at / u_room;
+    c = (r.x < 0.0 || r.y < 0.0 || r.x > 1.0 || r.y > 1.0) ? vec3(0.0) : texture2D(u_painted, r).rgb * u_ambient;
+  } else c = texture2D(u_tex, uv).rgb;
+  if (u_live < 1.0) c = mix(texture2D(u_whole, clamp(at / u_room, 0.0, 1.0)).rgb, c, u_live);
+  vec3 sheen = vec3(0.0);
+  // Where a floor meets the wall, the light gathers less: a face that goes into the depth darkens towards the wall.
+  if (length(v_fold) > 0.0) {
+    // A face that goes into the depth takes the colour of the face in front of it, lit as it faces the lamps: what
+    // it takes against what the face in front takes, at this very point.
+    vec3 n = abs(v_fold.y) > 0.0 ? vec3(0.0, sign(v_fold.y), 0.0) : vec3(-sign(v_fold.x), 0.0, 0.0);
+    shade = clamp(faced(n) / faced(vec3(0.0, 0.0, 1.0)), 0.22, 1.5) * (v_shade > 0.9 ? 1.0 : 0.85);
+    // Where a floor meets the wall, the light gathers less.
+    c *= mix(1.0, 0.5, smoothstep(0.5, 1.0, v_depth / ${(FRONT - WALL).toFixed(1)}));
+    // The top of a floor, worn smooth: it mirrors the wall above it (near the wall what is just above the floor, near
+    // the eye what is higher), the more as that is bright; a little shaken, as stone is not glass.
+    if (n.y > 0.5 && u_live > 0.5) {
+      vec2 seen = vec2(v_at.x + sin(v_at.x * 0.9 + v_depth * 0.7) * 0.8, v_at.y - 2.0 - (${(FRONT - WALL).toFixed(1)} - v_depth) * 1.3);
+      vec2 m = (seen - u_cam) / vec2(${VIEW_W.toFixed(1)}, ${VIEW_H.toFixed(1)});
+      if (m.x > 0.0 && m.y > 0.0 && m.x < 1.0 && m.y < 1.0) {
+        vec3 above = texture2D(u_tex, m).rgb;
+        sheen = above * smoothstep(0.22, 0.75, dot(above, vec3(0.3, 0.59, 0.11))) * 0.42 * min(1.0, u_deep * 2.0);
+      }
+    }
+  }
+  gl_FragColor = vec4(c * shade + sheen, 1.0);
+}`;
+  var LAYER_VERTEX = `
+attribute vec3 a_pos; attribute vec2 a_at;
+uniform mat4 u_vp; uniform float u_glass;
+varying vec2 v_uv;
+void main() { v_uv = a_at; gl_Position = u_glass > 0.5 ? vec4(a_pos.xy, 0.0, 1.0) : u_vp * vec4(a_pos, 1.0); }`;
+  var LAYER_FRAGMENT = `
+precision mediump float;
+uniform sampler2D u_tex;
+uniform float u_alpha;
+varying vec2 v_uv;
+void main() { gl_FragColor = texture2D(u_tex, v_uv) * u_alpha; }`;
+  var DUST_VERTEX = `
+attribute vec3 a_pos; attribute vec2 a_at; attribute float a_size;
+uniform mat4 u_vp;
+varying vec2 v_at; varying float v_size;
+void main() { v_at = a_at; v_size = a_size; gl_Position = u_vp * vec4(a_pos, 1.0); gl_PointSize = a_size * ${FINE.toFixed(1)}; }`;
+  var DUST_FRAGMENT = `
+precision mediump float;
+uniform sampler2D u_tex; uniform vec2 u_cam;
+varying vec2 v_at; varying float v_size;
+void main() {
+  vec3 light = texture2D(u_tex, clamp((v_at - u_cam) / vec2(${VIEW_W.toFixed(1)}, ${VIEW_H.toFixed(1)}), 0.0, 1.0)).rgb;
+  float lit = smoothstep(0.22, 0.85, dot(light, vec3(0.3, 0.59, 0.11)));
+  gl_FragColor = vec4(mix(vec3(1.0, 0.78, 0.5), light, 0.35) * lit * (0.55 + 0.25 * v_size), 1.0);
+}`;
+  var POST_VERTEX = `
+attribute vec3 a_pos;
+varying vec2 v_uv;
+void main() { v_uv = a_pos.xy * 0.5 + 0.5; gl_Position = vec4(a_pos.xy, 0.0, 1.0); }`;
+  var POST_FRAGMENT = `
+precision highp float;
+uniform sampler2D u_tex; uniform vec2 u_px; uniform float u_amount; uniform float u_focus;
+varying vec2 v_uv;
+void main() {
+  float r = u_amount * 12.0 * smoothstep(0.14, 0.5, abs(v_uv.y - u_focus));
+  vec3 sum = vec3(0.0);
+  for (int i = 0; i < 32; i++) {
+    float k = float(i) + 0.5;
+    sum += texture2D(u_tex, v_uv + vec2(cos(k * 2.39996), sin(k * 2.39996)) * sqrt(k / 32.0) * r * u_px).rgb;
+  }
+  vec3 c = sum / 32.0;
+  float l = dot(c, vec3(0.3, 0.59, 0.11));
+  gl_FragColor = vec4(max(mix(vec3(l), c, 1.0 + 0.3 * u_amount), 0.0), 1.0);
+}`;
+  var DUST = 260;
+  function perspective(fov, aspect, near, far) {
+    const f = 1 / Math.tan(fov / 2), r = 1 / (near - far);
+    return [f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) * r, -1, 0, 0, 2 * far * near * r, 0];
+  }
+  var sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  var dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  var cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  var norm = (a) => {
+    const l = Math.hypot(a[0], a[1], a[2]);
+    return [a[0] / l, a[1] / l, a[2] / l];
+  };
+  function lookAt(e, c, up) {
+    const z = norm(sub(e, c)), x = norm(cross(up, z)), y = cross(z, x);
+    return [x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -dot(x, e), -dot(y, e), -dot(z, e), 1];
+  }
+  function mul(a, b) {
+    const o = new Array(16).fill(0);
+    for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) o[c * 4 + r] += a[k * 4 + r] * b[c * 4 + k];
+    return o;
+  }
+  function blocks(grid, water = 0) {
+    const out = [];
+    const face = (corners, at, shade, fold = [0, 0]) => {
+      for (const i of [0, 1, 2, 0, 2, 3]) out.push(corners[i][0], corners[i][1], corners[i][2], at[i][0], at[i][1], shade, fold[0], fold[1]);
+    };
+    const W = grid.cols * TILE, H = grid.rows * TILE, F = TILE - 1;
+    const sheet3 = (z, as) => face([[0, -H, z], [W, -H, z], [W, 0, z], [0, 0, z]], [[0, H], [W, H], [W, 0], [0, 0]], as);
+    sheet3(WALL, AS_WALL);
+    for (const [front, as] of [[STANDING + 6, AS_STANDING], [LADDER2, AS_LADDER], [FRONT, AS_STONE]]) {
+      const thick = THICK[as];
+      if (!thick) {
+        sheet3(front, as);
+        continue;
+      }
+      for (let i = 0; i < thick.slices; i++) sheet3(front - i * thick.apart, as - 0.4 * i / thick.slices);
+    }
+    for (let r = 0; r < grid.rows; r++) for (let c = 0; c < grid.cols; c++) {
+      const x0 = c * TILE, x1 = x0 + TILE, top = r * TILE, bottom = top + TILE;
+      if (grid.platformAt(c, r)) {
+        const t2 = 5, low = top + t2;
+        face([[x0, -low, FRONT], [x1, -low, FRONT], [x1, -top, FRONT], [x0, -top, FRONT]], [[x0, low], [x1, low], [x1, top], [x0, top]], 1);
+        face([[x0, -top, FRONT], [x1, -top, FRONT], [x1, -top, WALL], [x0, -top, WALL]], [[x0, top], [x1, top], [x1, top], [x0, top]], 0.92, [0, t2 - 1]);
+        face([[x0, -low, WALL], [x1, -low, WALL], [x1, -low, FRONT], [x0, -low, FRONT]], [[x0, low], [x1, low], [x1, low], [x0, low]], 0.45, [0, -(t2 - 1)]);
+        continue;
+      }
+      if (!grid.solidAt(c, r)) continue;
+      if (r > 0 && !grid.solidAt(c, r - 1)) face([[x0, -top, FRONT], [x1, -top, FRONT], [x1, -top, WALL], [x0, -top, WALL]], [[x0, top], [x1, top], [x1, top], [x0, top]], 0.92, [0, F]);
+      if (r < grid.rows - 1 && !grid.solidAt(c, r + 1)) face([[x0, -bottom, WALL], [x1, -bottom, WALL], [x1, -bottom, FRONT], [x0, -bottom, FRONT]], [[x0, bottom], [x1, bottom], [x1, bottom], [x0, bottom]], 0.45, [0, -F]);
+      if (c > 0 && !grid.solidAt(c - 1, r)) face([[x0, -bottom, WALL], [x0, -bottom, FRONT], [x0, -top, FRONT], [x0, -top, WALL]], [[x0, bottom], [x0, bottom], [x0, top], [x0, top]], 0.62, [F, 0]);
+      if (c < grid.cols - 1 && !grid.solidAt(c + 1, r)) face([[x1, -bottom, FRONT], [x1, -bottom, WALL], [x1, -top, WALL], [x1, -top, FRONT]], [[x1, bottom], [x1, bottom], [x1, top], [x1, top]], 0.62, [-F, 0]);
+    }
+    if (water > 0) face([[0, -water, FRONT], [W, -water, FRONT], [W, -water, WALL], [0, -water, WALL]], [[0, water], [W, water], [W, water], [0, water]], AS_WATER);
+    const t = grid.terrain, STEP2 = 2;
+    if (t) for (let x = 0; x + STEP2 < t.length; x += STEP2) {
+      const y0 = t[x], y1 = t[x + STEP2];
+      if (Number.isNaN(y0) || Number.isNaN(y1)) continue;
+      const c = Math.floor(x / TILE);
+      let r = Math.floor(Math.max(y0, y1) / TILE);
+      while (r < grid.rows && !grid.solidAt(c, r)) r++;
+      const base = r * TILE, xa = x, xb = x + STEP2;
+      face([[xa, -y0, FRONT], [xb, -y1, FRONT], [xb, -y1, WALL], [xa, -y0, WALL]], [[xa, y0], [xb, y1], [xb, y1], [xa, y0]], 0.92, [0, 12]);
+    }
+    return out;
+  }
+  function ladderMask(grid) {
+    const canvas2 = Object.assign(document.createElement("canvas"), { width: grid.cols * TILE, height: grid.rows * TILE });
+    const k = canvas2.getContext("2d");
+    for (let row = 0; row < grid.rows; row++) for (let c = 0; c < grid.cols; c++) {
+      if (!grid.ladderAt(c, row)) continue;
+      const x = c * TILE, y = row * TILE, leftRail = !grid.ladderAt(c - 1, row);
+      const rx = leftRail ? x + 2 : x + TILE - 5, sx = leftRail ? x + 5 : x;
+      k.fillStyle = "#f00";
+      k.fillRect(rx, y, 3, TILE);
+      k.fillStyle = "#0f0";
+      for (const ry of [3, 11]) k.fillRect(sx, y + ry, TILE - 5, 2);
+    }
+    return canvas2;
+  }
+  var Relief = class {
+    ok = true;
+    on = false;
+    drew = false;
+    canvas;
+    /** Where the game draws its layers while the relief is on. */
+    layers;
+    gl;
+    room;
+    time = 0;
+    paintedTex;
+    paintedFrom = null;
+    holes = null;
+    ladders = null;
+    flat;
+    /** The little film being played, if any: coming in (how long since it began, whether a key hurries it). */
+    cinema = null;
+    /** A view set from outside (a film made of the game): used instead of the game's, as long as it is set. */
+    directed = null;
+    wholeTex = null;
+    wholeFrom = null;
+    /** The whole level lit, for coming in (Stage.paintLitRoom). */
+    whole = null;
+    tex;
+    quad;
+    footTex;
+    stone = null;
+    k = 0;
+    still = 0;
+    // how long the hero has stood still: the view drifts round the room
+    dust = [];
+    dustProgram;
+    dustBuf;
+    lean = 0;
+    towards = 0;
+    side = 0;
+    // which way the view turns round a finishing blow                  // where the hero is on the screen, from -1 (left) to 1 (right), eased
+    look = [0, 0];
+    lookTo = [0, 0];
+    /** Where the room is drawn first when it is photographed as a model (made when first wanted). */
+    post = null;
+    constructor(host) {
+      this.canvas = Object.assign(document.createElement("canvas"), { width: VIEW_W * FINE, height: VIEW_H * FINE });
+      Object.assign(this.canvas.style, { position: "absolute", inset: "0", width: "100%", height: "100%", imageRendering: "auto", display: "none", pointerEvents: "none" });
+      host.appendChild(this.canvas);
+      const make = () => Object.assign(document.createElement("canvas"), { width: VIEW_W, height: VIEW_H });
+      this.layers = { room: make(), bodies: make(), sky: make(), skyMiddle: make(), skyNear: make(), air: make(), water: make(), rainFar: make(), rainNear: make(), glow: make(), shine: make() };
+      const gl = this.canvas.getContext("webgl", { antialias: false, alpha: false, premultipliedAlpha: true, preserveDrawingBuffer: true, stencil: true });
+      if (!gl) throw new Error("no WebGL");
+      this.gl = gl;
+      const program = (vs, fs) => {
+        const p = gl.createProgram();
+        for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
+          const s = gl.createShader(type);
+          gl.shaderSource(s, src);
+          gl.compileShader(s);
+          if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) ?? "shader");
+          gl.attachShader(p, s);
+        }
+        gl.bindAttribLocation(p, 0, "a_pos");
+        gl.bindAttribLocation(p, 1, "a_at");
+        gl.bindAttribLocation(p, 2, "a_shade");
+        gl.bindAttribLocation(p, 3, "a_fold");
+        gl.bindAttribLocation(p, 2, "a_size");
+        gl.linkProgram(p);
+        if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) ?? "program");
+        return p;
+      };
+      const rp = program(VERTEX2, FRAGMENT), fp = program(LAYER_VERTEX, LAYER_FRAGMENT), dp = program(DUST_VERTEX, DUST_FRAGMENT);
+      this.dustProgram = { p: dp, vp: gl.getUniformLocation(dp, "u_vp"), cam: gl.getUniformLocation(dp, "u_cam") };
+      this.dustBuf = gl.createBuffer();
+      this.room = {
+        p: rp,
+        vp: gl.getUniformLocation(rp, "u_vp"),
+        cam: gl.getUniformLocation(rp, "u_cam"),
+        size: gl.getUniformLocation(rp, "u_room"),
+        ladders: gl.getUniformLocation(rp, "u_ladders"),
+        tex: gl.getUniformLocation(rp, "u_tex"),
+        holes: gl.getUniformLocation(rp, "u_holes"),
+        open: gl.getUniformLocation(rp, "u_open"),
+        water: gl.getUniformLocation(rp, "u_water"),
+        time: gl.getUniformLocation(rp, "u_time"),
+        painted: gl.getUniformLocation(rp, "u_painted"),
+        ambient: gl.getUniformLocation(rp, "u_ambient"),
+        whole: gl.getUniformLocation(rp, "u_whole"),
+        live: gl.getUniformLocation(rp, "u_live"),
+        lamp: gl.getUniformLocation(rp, "u_lamp[0]"),
+        glow: gl.getUniformLocation(rp, "u_glow[0]"),
+        eye: gl.getUniformLocation(rp, "u_eye"),
+        deep: gl.getUniformLocation(rp, "u_deep")
+      };
+      this.paintedTex = gl.createTexture();
+      this.flat = { p: fp, vp: gl.getUniformLocation(fp, "u_vp"), glass: gl.getUniformLocation(fp, "u_glass"), alpha: gl.getUniformLocation(fp, "u_alpha") };
+      const tex = () => {
+        const t = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, t);
+        for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+        return t;
+      };
+      this.tex = { room: tex(), bodies: tex(), glass: tex(), sky: tex(), skyMiddle: tex(), skyNear: tex(), air: tex(), water: tex(), rainFar: tex(), rainNear: tex(), glow: tex(), shine: tex() };
+      this.quad = gl.createBuffer();
+      const foot = Object.assign(document.createElement("canvas"), { width: 32, height: 16 }), fk = foot.getContext("2d");
+      const fall = fk.createRadialGradient(16, 8, 0, 16, 8, 16);
+      fall.addColorStop(0, "rgba(0,0,0,0.72)");
+      fall.addColorStop(0.6, "rgba(0,0,0,0.38)");
+      fall.addColorStop(1, "rgba(0,0,0,0)");
+      fk.setTransform(1, 0, 0, 0.5, 0, 4);
+      fk.fillStyle = fall;
+      fk.fillRect(0, 0, 32, 32);
+      this.footTex = tex();
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, foot);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      this.canvas.addEventListener("webglcontextlost", () => {
+        this.ok = false;
+      });
+      addEventListener("mousemove", (e) => {
+        this.lookTo = [(e.clientX / innerWidth - 0.5) * 2, (e.clientY / innerHeight - 0.5) * 2];
+      });
+    }
+    upload(t, from) {
+      const gl = this.gl;
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, from);
+    }
+    attribs(stride, three) {
+      const gl = this.gl;
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 3, gl.FLOAT, false, stride, 0);
+      gl.enableVertexAttribArray(1);
+      gl.vertexAttribPointer(1, 2, gl.FLOAT, false, stride, 12);
+      if (three) {
+        gl.enableVertexAttribArray(2);
+        gl.vertexAttribPointer(2, 1, gl.FLOAT, false, stride, 20);
+        gl.enableVertexAttribArray(3);
+        gl.vertexAttribPointer(3, 2, gl.FLOAT, false, stride, 24);
+      } else {
+        gl.disableVertexAttribArray(2);
+        gl.disableVertexAttribArray(3);
+      }
+    }
+    /** The frame the game has just drawn in layers (the glass: what is left on its own canvas), set in depth. */
+    draw(grid, camX, camY, heroVx, heroX, glass2, elapsed, openings, planes, water, painted, closing = null, rain = false, feet = [], lamps = []) {
+      const gl = this.gl, dt = Math.min(0.1, Math.max(0, elapsed));
+      if (!this.stone || this.stone.grid !== grid) {
+        const data = blocks(grid, water), buf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW);
+        this.stone = { grid, buf, n: data.length / 8 };
+        this.ladders ??= gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, this.ladders);
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, planes);
+        for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+      }
+      this.upload(this.tex.room, this.layers.room);
+      this.upload(this.tex.bodies, this.layers.bodies);
+      this.upload(this.tex.shine, this.layers.shine);
+      this.upload(this.tex.glass, glass2);
+      this.upload(this.tex.air, this.layers.air);
+      if (water > 0) this.upload(this.tex.water, this.layers.water);
+      if (rain) {
+        this.upload(this.tex.rainFar, this.layers.rainFar);
+        this.upload(this.tex.rainNear, this.layers.rainNear);
+      }
+      this.upload(this.tex.glow, this.layers.glow);
+      if (this.paintedFrom !== painted.room) {
+        gl.bindTexture(gl.TEXTURE_2D, this.paintedTex);
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, painted.room);
+        for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+        this.paintedFrom = painted.room;
+      }
+      this.time += dt;
+      if (openings) {
+        this.upload(this.tex.sky, this.layers.sky);
+        this.upload(this.tex.skyMiddle, this.layers.skyMiddle);
+        this.upload(this.tex.skyNear, this.layers.skyNear);
+        if (!this.holes || this.holes.from !== openings) {
+          const t = this.holes?.tex ?? gl.createTexture();
+          gl.bindTexture(gl.TEXTURE_2D, t);
+          gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, openings);
+          for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+          this.holes = { from: openings, tex: t };
+        }
+      }
+      this.k = easeRelief(this.k, this.on, dt);
+      const turn = closing ? bulletTime(closing.zoom, 1.5) : 0;
+      if (this.cinema) {
+        this.cinema.t += dt * (this.cinema.hurry ? INTRO.hurry : 1);
+        if (!this.cinema.out && this.cinema.t >= INTRO.hold + INTRO.fly) this.cinema = null;
+      }
+      const live = this.cinema ? this.cinema.out ? outroWeight(this.cinema.t) : introWeight(this.cinema.t) : 1;
+      const e = Math.max(this.k * this.k * (3 - 2 * this.k), turn);
+      this.lean += (heroVx / 165 - this.lean) * Math.min(1, dt * 1.2);
+      this.look = this.look.map((v, i) => v + (this.lookTo[i] - v) * Math.min(1, dt * 3));
+      this.still = Math.abs(heroVx) < 4 ? this.still + dt : 0;
+      const drift = Math.min(1, Math.max(0, (this.still - 2.5) / 4)), wander = drift * drift * (3 - 2 * drift);
+      const aim = [camX + VIEW_W / 2, -(camY + VIEW_H / 2), 0];
+      let fov = viewFov(e);
+      let dist = VIEW_H / 2 / Math.tan(fov / 2);
+      if (closing) {
+        const pull = 1 - 1 / closing.zoom;
+        aim[0] += (closing.x - aim[0]) * pull;
+        aim[1] += (-closing.y - aim[1]) * pull;
+        dist /= closing.zoom;
+      }
+      this.towards += (Math.max(-1, Math.min(1, (heroX - aim[0]) / (VIEW_W / 2))) - this.towards) * Math.min(1, dt * 0.8);
+      if (closing && turn > 0 && !this.side) this.side = closing.x >= aim[0] ? 1 : -1;
+      if (!closing) this.side = 0;
+      let yaw = e * (this.lean * VIEW.lean + this.towards * VIEW.towards + this.look[0] * 0.14 + wander * 0.1 * Math.sin(this.time * 0.23)) + turn * 0.42 * this.side;
+      let pitch = e * (VIEW.down + this.look[1] * 0.08 + wander * 0.05 * Math.sin(this.time * 0.17 + 1)) + turn * 0.05;
+      const target = [aim[0], aim[1], aim[2]];
+      if (live < 1 && this.whole) {
+        const W = grid.cols * TILE, far = heroX < W / 2 ? W - VIEW_W : VIEW_W, run2 = this.cinema && !this.cinema.out ? Math.min(1, this.cinema.t / (INTRO.hold + INTRO.fly)) : 1;
+        const model2 = wholeView(W, grid.rows * TILE, VIEW_W / VIEW_H, far + (heroX - far) * run2 * run2 * (3 - 2 * run2));
+        model2.yaw += this.cinema?.out ? 0.12 + 0.22 * Math.sin(this.cinema.t * 0.2) : 0.12 * Math.min(1, this.cinema ? this.cinema.t / (INTRO.hold + INTRO.fly) : 1);
+        const p = mixPose(model2, { aim, dist, fov, yaw, pitch }, live);
+        aim[0] = p.aim[0];
+        aim[1] = p.aim[1];
+        aim[2] = p.aim[2];
+        dist = p.dist;
+        fov = p.fov;
+        yaw = p.yaw;
+        pitch = p.pitch;
+      }
+      if (this.directed) {
+        const p = this.directed;
+        aim[0] = p.aim[0];
+        aim[1] = p.aim[1];
+        aim[2] = p.aim[2];
+        dist = p.dist;
+        fov = p.fov;
+        yaw = p.yaw;
+        pitch = p.pitch;
+      }
+      const eye = [aim[0] + Math.sin(yaw) * dist * Math.cos(pitch), aim[1] + Math.sin(pitch) * dist, aim[2] + Math.cos(yaw) * dist * Math.cos(pitch)];
+      const vp = mul(perspective(fov, VIEW_W / VIEW_H, Math.max(10, dist - 1500), Math.max(4e4, dist + 4e3)), lookAt(eye, aim, [0, 1, 0]));
+      const model = this.whole && live < 1 ? Math.pow(1 - live, 1.5) : 0;
+      if (model > 0.01) gl.bindFramebuffer(gl.FRAMEBUFFER, this.photograph().fb);
+      gl.viewport(0, 0, VIEW_W * FINE, VIEW_H * FINE);
+      gl.clearColor(0, 0, 0, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
+      if (openings) {
+        gl.disable(gl.DEPTH_TEST);
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+        gl.useProgram(this.flat.p);
+        gl.uniformMatrix4fv(this.flat.vp, false, vp);
+        gl.uniform1f(this.flat.glass, 0);
+        gl.uniform1f(this.flat.alpha, 1);
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
+        const framed = live < 1 && !!this.whole;
+        if (framed) {
+          const rw = grid.cols * TILE, rh = -grid.rows * TILE;
+          gl.enable(gl.STENCIL_TEST);
+          gl.stencilFunc(gl.ALWAYS, 1, 255);
+          gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
+          gl.colorMask(false, false, false, false);
+          gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, rh, WALL, 0, 1, rw, rh, WALL, 1, 1, rw, 0, WALL, 1, 0, 0, rh, WALL, 0, 1, rw, 0, WALL, 1, 0, 0, 0, WALL, 0, 0]), gl.DYNAMIC_DRAW);
+          this.attribs(20, false);
+          gl.drawArrays(gl.TRIANGLES, 0, 6);
+          gl.colorMask(true, true, true, true);
+          gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
+        }
+        for (const [z, t] of [[SKY, this.tex.sky], [SKY_MIDDLE, this.tex.skyMiddle], [SKY_NEAR, this.tex.skyNear]]) {
+          const half = (dist - z) * Math.tan(fov / 2) * (1 + 0.15 * e), wide = half * VIEW_W / VIEW_H;
+          const sx0 = aim[0] - wide, sx1 = aim[0] + wide, sy0 = aim[1] + half, sy1 = aim[1] - half;
+          gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([sx0, sy1, z, 0, 1, sx1, sy1, z, 1, 1, sx1, sy0, z, 1, 0, sx0, sy1, z, 0, 1, sx1, sy0, z, 1, 0, sx0, sy0, z, 0, 0]), gl.DYNAMIC_DRAW);
+          this.attribs(20, false);
+          gl.bindTexture(gl.TEXTURE_2D, t);
+          if (framed) {
+            gl.stencilFunc(gl.EQUAL, 1, 255);
+            gl.uniform1f(this.flat.alpha, 1);
+            gl.drawArrays(gl.TRIANGLES, 0, 6);
+            if (live > 0.03) {
+              gl.stencilFunc(gl.NOTEQUAL, 1, 255);
+              gl.uniform1f(this.flat.alpha, live * live);
+              gl.drawArrays(gl.TRIANGLES, 0, 6);
+            }
+          } else gl.drawArrays(gl.TRIANGLES, 0, 6);
+        }
+        gl.disable(gl.STENCIL_TEST);
+        gl.uniform1f(this.flat.alpha, 1);
+        gl.disable(gl.BLEND);
+      }
+      gl.enable(gl.DEPTH_TEST);
+      gl.disable(gl.BLEND);
+      gl.useProgram(this.room.p);
+      gl.uniformMatrix4fv(this.room.vp, false, vp);
+      gl.uniform2f(this.room.cam, camX, camY);
+      gl.uniform2f(this.room.size, grid.cols * TILE, grid.rows * TILE);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.stone.buf);
+      this.attribs(32, true);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, this.ladders);
+      gl.uniform1i(this.room.ladders, 1);
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D, this.holes && openings ? this.holes.tex : this.ladders);
+      gl.uniform1i(this.room.holes, 2);
+      gl.uniform1f(this.room.open, openings ? 1 : 0);
+      gl.uniform1f(this.room.water, water);
+      gl.uniform1f(this.room.time, this.time);
+      if (this.whole && this.whole !== this.wholeFrom) {
+        this.wholeTex ??= gl.createTexture();
+        gl.activeTexture(gl.TEXTURE5);
+        gl.bindTexture(gl.TEXTURE_2D, this.wholeTex);
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.whole);
+        for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+        this.wholeFrom = this.whole;
+      }
+      gl.activeTexture(gl.TEXTURE5);
+      gl.bindTexture(gl.TEXTURE_2D, this.wholeTex ?? this.paintedTex);
+      gl.uniform1i(this.room.whole, 5);
+      gl.uniform1f(this.room.live, this.whole ? live : 1);
+      gl.uniform3f(this.room.eye, eye[0], eye[1], eye[2]);
+      gl.uniform1f(this.room.deep, 0.8 * e);
+      const near = [...lamps].sort((a, b) => Math.hypot(a.x - aim[0], -a.y - aim[1]) - Math.hypot(b.x - aim[0], -b.y - aim[1])).slice(0, 16);
+      const where = new Float32Array(16 * 4), glow = new Float32Array(16 * 3);
+      near.forEach((l, i) => {
+        where.set([l.x, -l.y, l.cool ? WALL + 30 : l.radius < 110 ? BODY + 8 : WALL + 16, l.radius * 1.25], i * 4);
+        glow.set([l.color[0] / 255 * l.strength, l.color[1] / 255 * l.strength, l.color[2] / 255 * l.strength], i * 3);
+      });
+      gl.uniform4fv(this.room.lamp, where);
+      gl.uniform3fv(this.room.glow, glow);
+      gl.activeTexture(gl.TEXTURE3);
+      gl.bindTexture(gl.TEXTURE_2D, this.paintedTex);
+      gl.uniform1i(this.room.painted, 3);
+      gl.uniform3f(this.room.ambient, painted.ambient[0] / 255, painted.ambient[1] / 255, painted.ambient[2] / 255);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.tex.room);
+      gl.uniform1i(this.room.tex, 0);
+      gl.drawArrays(gl.TRIANGLES, 0, this.stone.n);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      gl.depthMask(false);
+      gl.useProgram(this.flat.p);
+      gl.uniformMatrix4fv(this.flat.vp, false, vp);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
+      const x0 = camX, x1 = camX + VIEW_W, y0 = -camY, y1 = -(camY + VIEW_H);
+      const at = (z) => new Float32Array([x0, y1, z, 0, 1, x1, y1, z, 1, 1, x1, y0, z, 1, 0, x0, y1, z, 0, 1, x1, y0, z, 1, 0, x0, y0, z, 0, 0]);
+      if (rain) {
+        gl.bufferData(gl.ARRAY_BUFFER, at(RAIN_FAR), gl.DYNAMIC_DRAW);
+        this.attribs(20, false);
+        gl.uniform1f(this.flat.glass, 0);
+        gl.uniform1f(this.flat.alpha, 1);
+        gl.bindTexture(gl.TEXTURE_2D, this.tex.rainFar);
+        gl.drawArrays(gl.TRIANGLES, 0, 6);
+      }
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([x0, y1, AIR2, 0, 1, x1, y1, AIR2, 1, 1, x1, y0, AIR2, 1, 0, x0, y1, AIR2, 0, 1, x1, y0, AIR2, 1, 0, x0, y0, AIR2, 0, 0]), gl.DYNAMIC_DRAW);
+      this.attribs(20, false);
+      gl.uniform1f(this.flat.glass, 0);
+      gl.uniform1f(this.flat.alpha, 1);
+      gl.bindTexture(gl.TEXTURE_2D, this.tex.air);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+      if (e > 0.02) {
+        if (!this.dust.length) for (let i = 0; i < DUST; i++) this.dust.push({ x: Math.random() * (VIEW_W + 160) - 80, y: Math.random() * (VIEW_H + 80) - 40, z: WALL + 4 + Math.random() * (FRONT + 46 - WALL), drift: 2 + Math.random() * 6, phase: Math.random() * 6.3, size: Math.random() < 0.2 ? 2 : 1 });
+        const pts = [];
+        for (const d of this.dust) {
+          d.y -= d.drift * dt * 0.6;
+          d.x += Math.sin(this.time * 0.5 + d.phase) * d.drift * dt * 0.5;
+          if (d.y < -40) d.y += VIEW_H + 80;
+          if (d.x < -80) d.x += VIEW_W + 160;
+          if (d.x > VIEW_W + 80) d.x -= VIEW_W + 160;
+          const lx = camX + d.x, ly = camY + d.y;
+          pts.push(lx, -ly, d.z, lx, ly, d.size * (0.6 + 0.4 * Math.sin(this.time * 1.7 + d.phase * 3)) + 0.6);
+        }
+        gl.useProgram(this.dustProgram.p);
+        gl.uniformMatrix4fv(this.dustProgram.vp, false, vp);
+        gl.uniform2f(this.dustProgram.cam, camX, camY);
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.dustBuf);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(pts), gl.DYNAMIC_DRAW);
+        this.attribs(24, true);
+        gl.disableVertexAttribArray(3);
+        gl.blendFunc(gl.ONE, gl.ONE);
+        gl.bindTexture(gl.TEXTURE_2D, this.tex.room);
+        gl.drawArrays(gl.POINTS, 0, DUST);
+        gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+        gl.useProgram(this.flat.p);
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
+        this.attribs(20, false);
+      }
+      gl.depthMask(true);
+      if (feet.length) {
+        const q = [];
+        for (const f of feet) {
+          const y = -f.feet + 0.6, z0 = BODY - 12, z1 = BODY + 12;
+          q.push(f.from, y, z1, 0, 1, f.to, y, z1, 1, 1, f.to, y, z0, 1, 0, f.from, y, z1, 0, 1, f.to, y, z0, 1, 0, f.from, y, z0, 0, 0);
+        }
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(q), gl.DYNAMIC_DRAW);
+        this.attribs(20, false);
+        gl.uniform1f(this.flat.glass, 0);
+        gl.uniform1f(this.flat.alpha, 1);
+        gl.bindTexture(gl.TEXTURE_2D, this.footTex);
+        gl.drawArrays(gl.TRIANGLES, 0, feet.length * 6);
+      }
+      gl.disable(gl.DEPTH_TEST);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([x0, y1, BODY, 0, 1, x1, y1, BODY, 1, 1, x1, y0, BODY, 1, 0, x0, y1, BODY, 0, 1, x1, y0, BODY, 1, 0, x0, y0, BODY, 0, 0]), gl.DYNAMIC_DRAW);
+      this.attribs(20, false);
+      gl.uniform1f(this.flat.glass, 0);
+      gl.uniform1f(this.flat.alpha, 1);
+      gl.bindTexture(gl.TEXTURE_2D, this.tex.bodies);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+      gl.blendFunc(gl.ONE, gl.ONE);
+      gl.bindTexture(gl.TEXTURE_2D, this.tex.shine);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 0, 0, 1, 1, -1, 0, 1, 1, 1, 1, 0, 1, 0, -1, -1, 0, 0, 1, 1, 1, 0, 1, 0, -1, 1, 0, 0, 0]), gl.DYNAMIC_DRAW);
+      if (rain) {
+        gl.uniform1f(this.flat.glass, 0);
+        gl.uniform1f(this.flat.alpha, live);
+        gl.bufferData(gl.ARRAY_BUFFER, at(RAIN_NEAR), gl.DYNAMIC_DRAW);
+        gl.bindTexture(gl.TEXTURE_2D, this.tex.rainNear);
+        gl.drawArrays(gl.TRIANGLES, 0, 6);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 0, 0, 1, 1, -1, 0, 1, 1, 1, 1, 0, 1, 0, -1, -1, 0, 0, 1, 1, 1, 0, 1, 0, -1, 1, 0, 0, 0]), gl.DYNAMIC_DRAW);
+      }
+      if (water > 0) {
+        gl.uniform1f(this.flat.glass, 0);
+        gl.uniform1f(this.flat.alpha, 1);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([x0, y1, FRONT + 1, 0, 1, x1, y1, FRONT + 1, 1, 1, x1, y0, FRONT + 1, 1, 0, x0, y1, FRONT + 1, 0, 1, x1, y0, FRONT + 1, 1, 0, x0, y0, FRONT + 1, 0, 0]), gl.DYNAMIC_DRAW);
+        gl.uniform1f(this.flat.alpha, live);
+        gl.bindTexture(gl.TEXTURE_2D, this.tex.water);
+        gl.drawArrays(gl.TRIANGLES, 0, 6);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 0, 0, 1, 1, -1, 0, 1, 1, 1, 1, 0, 1, 0, -1, -1, 0, 0, 1, 1, 1, 0, 1, 0, -1, 1, 0, 0, 0]), gl.DYNAMIC_DRAW);
+      }
+      gl.uniform1f(this.flat.glass, 1);
+      gl.uniform1f(this.flat.alpha, 1);
+      {
+        gl.uniform1f(this.flat.glass, 0);
+        gl.uniform1f(this.flat.alpha, 1);
+        gl.bufferData(gl.ARRAY_BUFFER, at((WALL + BODY) / 2), gl.DYNAMIC_DRAW);
+        gl.blendFunc(gl.ONE_MINUS_DST_COLOR, gl.ONE);
+        gl.uniform1f(this.flat.alpha, live);
+        gl.bindTexture(gl.TEXTURE_2D, this.tex.glow);
+        gl.drawArrays(gl.TRIANGLES, 0, 6);
+        gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 0, 0, 1, 1, -1, 0, 1, 1, 1, 1, 0, 1, 0, -1, -1, 0, 0, 1, 1, 1, 0, 1, 0, -1, 1, 0, 0, 0]), gl.DYNAMIC_DRAW);
+        gl.uniform1f(this.flat.glass, 1);
+      }
+      if (model > 0.01) {
+        const post = this.photograph();
+        const cy = vp[1] * target[0] + vp[5] * target[1] + vp[9] * target[2] + vp[13], cw = vp[3] * target[0] + vp[7] * target[1] + vp[11] * target[2] + vp[15];
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.disable(gl.BLEND);
+        gl.useProgram(post.p);
+        gl.uniform1f(post.amount, model);
+        gl.uniform1f(post.focus, cw > 0 ? 0.25 + 0.5 * Math.min(1, Math.max(0, cy / cw * 0.5 + 0.5)) : 0.5);
+        gl.uniform2f(post.px, 1 / (VIEW_W * FINE), 1 / (VIEW_H * FINE));
+        gl.bindTexture(gl.TEXTURE_2D, post.tex);
+        gl.drawArrays(gl.TRIANGLES, 0, 6);
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+        gl.useProgram(this.flat.p);
+      }
+      gl.uniform1f(this.flat.glass, 1);
+      gl.uniform1f(this.flat.alpha, 1);
+      gl.bindTexture(gl.TEXTURE_2D, this.tex.glass);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+      gl.disable(gl.BLEND);
+      if (gl.isContextLost()) this.ok = false;
+      this.canvas.style.display = "block";
+      this.drew = true;
+    }
+    /** Where the model is drawn before it is photographed, and the program that lays it on the screen. */
+    photograph() {
+      if (this.post) return this.post;
+      const gl = this.gl, w = VIEW_W * FINE, h = VIEW_H * FINE;
+      const tex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+      const depth = gl.createRenderbuffer();
+      gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
+      gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_STENCIL, w, h);
+      const fb = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.RENDERBUFFER, depth);
+      const p = gl.createProgram();
+      for (const [type, src] of [[gl.VERTEX_SHADER, POST_VERTEX], [gl.FRAGMENT_SHADER, POST_FRAGMENT]]) {
+        const s = gl.createShader(type);
+        gl.shaderSource(s, src);
+        gl.compileShader(s);
+        if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) ?? "shader");
+        gl.attachShader(p, s);
+      }
+      gl.bindAttribLocation(p, 0, "a_pos");
+      gl.linkProgram(p);
+      this.post = { fb, tex, p, amount: gl.getUniformLocation(p, "u_amount"), focus: gl.getUniformLocation(p, "u_focus"), px: gl.getUniformLocation(p, "u_px") };
+      gl.useProgram(p);
+      gl.uniform1i(gl.getUniformLocation(p, "u_tex"), 0);
+      return this.post;
+    }
+    /** Whether the relief is still seen, or only easing back to flat. */
+    get shown() {
+      return this.on || this.k > 0;
+    }
+    /** Whether the relief is to be seen this frame: on, easing back, playing a film, or turning round a finishing blow. */
+    wants(closing) {
+      return this.shown || !!this.cinema || !!closing && bulletTime(closing.zoom, 1.5) > 0;
+    }
+    /** Begins the film of coming into a level, over the whole level lit. */
+    comeIn(whole) {
+      this.whole = whole;
+      this.cinema = { t: 0, hurry: false };
+    }
+    /** Begins the film of leaving a level won, over the whole level lit as it is left. */
+    goOut(whole) {
+      this.whole = whole;
+      this.cinema = { t: 0, hurry: false, out: true };
+    }
+    hide() {
+      this.canvas.style.display = "none";
+    }
+  };
+
+  // src/render/detail.ts
+  var FULL = 2;
+  var BARE = 0;
+  var detail = { level: FULL };
+  var WORK = 9;
+  var BETWEEN = 24;
+  function nextDetail(level, seen) {
+    const struggling = seen.work > WORK || seen.touch && seen.between > BETWEEN;
+    return struggling ? Math.max(BARE, level - 1) : level;
+  }
+
   // src/level/kinds.ts
   var FIRE2 = [255, 138, 80];
   var CANDLE = [255, 165, 105];
@@ -2952,6 +4145,1013 @@
     return "sheet" in e ? SHEETS[e.sheet].frames / SHEETS[e.sheet].fps : e.frames.length * e.frameTime;
   }
 
+  // src/render/shading.ts
+  var SHADOW_DARK = 0.85;
+  var ON_THE_LAMP = 10;
+  var LAMP_LOW = 28;
+  var LEAN_MOST = 1.6;
+  var RISE = 0.25;
+  function reach(l, x, y) {
+    const d = Math.hypot(x - l.x, y - l.y) / l.radius;
+    return d >= 1 ? 0 : l.strength * (1 - d) * (1 - d);
+  }
+  function ambientOf(darkness) {
+    const base = Math.max(0, Math.min(1, 1 - darkness));
+    return [Math.round(255 * base * 0.6), Math.round(255 * base * 0.64), Math.round(255 * Math.min(1, base * 1.15))];
+  }
+  function moonlit(darkness) {
+    const base = Math.max(0, Math.min(1, 1 - darkness * 0.15));
+    return [Math.round(255 * base * 0.98), Math.round(255 * base * 0.88), Math.round(255 * base * 0.98)];
+  }
+  function lightAt(lights, ambient, x, y) {
+    const out = [ambient[0], ambient[1], ambient[2]];
+    for (const l of lights) {
+      const k = reach(l, x, y);
+      if (k <= 0) continue;
+      out[0] += l.color[0] * k;
+      out[1] += l.color[1] * k;
+      out[2] += l.color[2] * k;
+    }
+    return [Math.min(255, Math.round(out[0])), Math.min(255, Math.round(out[1])), Math.min(255, Math.round(out[2]))];
+  }
+  function keyLight(lights, x, y) {
+    let best = null, most = 0;
+    for (const l of lights) {
+      const k = reach(l, x, y);
+      if (k > most) {
+        most = k;
+        best = l;
+      }
+    }
+    return best;
+  }
+  function shadowOf(l, x, y) {
+    if (Math.hypot(x - l.x, y - l.y) < ON_THE_LAMP) return null;
+    const k = reach(l, x, y);
+    if (k <= 0) return null;
+    return { alpha: Math.min(SHADOW_DARK, 0.25 + k) };
+  }
+  function leanOf(l, x, feet) {
+    const high = Math.max(LAMP_LOW, feet - l.y), lean = Math.max(-LEAN_MOST, Math.min(LEAN_MOST, (x - l.x) / high));
+    return { lean, rise: 1 + RISE * Math.min(1, Math.abs(lean)) };
+  }
+  function flame(t, seed) {
+    return 0.5 * Math.sin(t * 9.1 + seed) + 0.3 * Math.sin(t * 15.7 + seed * 1.7) + 0.2 * Math.sin(t * 23.3 + seed * 2.3);
+  }
+  var FLASH_FLOOR = 70;
+  var FLASH_REACH = 260;
+  function flashSource(openings, x, y) {
+    let best = null;
+    for (const o of openings) {
+      if (Math.abs(o.y - y) > FLASH_FLOOR || Math.abs(o.x - x) > FLASH_REACH) continue;
+      if (!best || Math.abs(o.x - x) < Math.abs(best.x - x)) best = o;
+    }
+    return best;
+  }
+  function rimOffset(l, x, y) {
+    const dx = l.x - x, dy = l.y - y, d = Math.hypot(dx, dy) || 1;
+    const step = (v) => Math.abs(v / d) < 0.38 ? 0 : v > 0 ? 1 : -1;
+    return [step(dx), step(dy)];
+  }
+
+  // src/sim/terrain.ts
+  function hillShape(u) {
+    const v = Math.max(0, Math.min(1, u));
+    return v * v * (3 - 2 * v);
+  }
+  function terrainOf(objects, width) {
+    const hills = objects.filter((o) => o.kind === "hill");
+    if (!hills.length) return null;
+    const t = new Float32Array(Math.ceil(width)).fill(NaN);
+    for (const o of hills) {
+      const w = Number(o.props.width ?? 160), h = Number(o.props.height ?? 48), top = Math.min(w, Number(o.props.top ?? w / 3));
+      const rise = Math.max(1, (w - top) / 2);
+      for (let x = Math.max(0, Math.floor(o.x)); x < Math.min(t.length, o.x + w); x++) {
+        const d = x - o.x, u = d < rise ? hillShape(d / rise) : d < rise + top ? 1 : hillShape((w - d) / rise);
+        const y = o.y - h * u;
+        if (Number.isNaN(t[x]) || y < t[x]) t[x] = y;
+      }
+    }
+    return t;
+  }
+
+  // src/render/scene.ts
+  var isSlab = (g2, c, r) => g2.solidAt(c, r) && !g2.solidAt(c, r - 1) && !g2.solidAt(c, r + 1);
+  var hash3 = (a, b) => {
+    const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
+    return s - Math.floor(s);
+  };
+  function slabEnds(grid) {
+    const out = [];
+    for (let r = 0; r < grid.rows; r++) {
+      for (let c = 0; c < grid.cols; c++) {
+        if (!isSlab(grid, c, r)) continue;
+        for (const [side, n] of [["left", c - 1], ["right", c + 1]]) {
+          if (isSlab(grid, n, r) || grid.ladderAt(n, r)) continue;
+          out.push({ col: c, row: r, side, against: grid.solidAt(n, r) ? "wall" : "air" });
+        }
+      }
+    }
+    return out;
+  }
+  function outdoors(objects) {
+    return objects.filter((o) => o.kind === "outdoors").map((o) => ({ x: o.x, y: o.y, w: Number(o.props.width ?? 0), h: Number(o.props.height ?? 0) }));
+  }
+  function outside(rects, x, y) {
+    return rects.some((r) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h);
+  }
+  function groundLine(grid) {
+    for (let r = grid.rows - 1; r >= 0; r--) {
+      for (let c = 0; c < grid.cols; c++) if (grid.solidAt(c, r) && !grid.solidAt(c, r - 1) && grid.solidAt(c, r + 1) && r + 1 < grid.rows) return r * TILE;
+    }
+    return grid.rows * TILE;
+  }
+  function rainLine(grid, water) {
+    const out = [];
+    for (let c = 0; c < grid.cols; c++) {
+      if (grid.solidAt(c, 0)) {
+        out.push(null);
+        continue;
+      }
+      let r = 0;
+      while (r < grid.rows && !grid.solidAt(c, r)) r++;
+      const stone = r * TILE;
+      out.push(water > 0 && water < stone ? water : stone);
+    }
+    return out;
+  }
+  var FLOORS = [[64, 167], [128, 167], [0, 168]];
+  var floorPiece = (c) => {
+    const [sx, sy] = FLOORS[Math.floor(c / 3) % 3];
+    return [sx + c % 3 * TILE, sy];
+  };
+  var FILL = "#1b0f2b";
+  var CORNER_DARK = 0.42;
+  var CORNER_UP = 18;
+  var CORNER_DOWN = 30;
+  function paintRuinWall(b, o, tiles) {
+    const w = Number(o.props.width ?? 160), h = Number(o.props.height ?? 160), x0 = o.x, top = o.y - h;
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    const k = c.getContext("2d");
+    for (let y = 0; y < h; y += TILE) for (let x = 0; x < w; x += TILE) k.drawImage(tiles, 320 + Math.floor(hash3(x, y) * 5) % 5 * TILE, 104, TILE, TILE, x, y, TILE, TILE);
+    const shade = k.createLinearGradient(0, 0, 0, h);
+    shade.addColorStop(0, "rgba(10,6,24,0.15)");
+    shade.addColorStop(1, "rgba(10,6,24,0.55)");
+    k.fillStyle = shade;
+    k.fillRect(0, 0, w, h);
+    k.globalCompositeOperation = "destination-out";
+    k.fillStyle = "#000";
+    for (let x = 0; x < w; x += 4) {
+      const bite = Math.floor(hash3(Math.floor((x0 + x) / 4), 7) * 26 + hash3(Math.floor((x0 + x) / 24), 8) * 70 * (0.4 + 0.6 * Math.abs(Math.sin(x / w * Math.PI * 1.6))));
+      k.fillRect(x, 0, 4, bite);
+    }
+    for (let y = 0; y < h; y += 4) {
+      const edge = Math.floor(hash3(Math.floor((top + y) / 4), x0) * 10 * (1 - y / h) + 2);
+      k.fillRect(0, y, edge, 4);
+      k.fillRect(w - edge, y, edge, 4);
+    }
+    k.globalCompositeOperation = "source-over";
+    b.drawImage(c, x0, top);
+    if (Number(o.props.door ?? 0)) {
+      const dw = 40, dh = 64, dx = x0 + w / 2 - dw / 2, dy = o.y - dh;
+      b.fillStyle = "#4a416e";
+      b.fillRect(dx - 4, dy - 4, dw + 8, dh + 4);
+      const glow = b.createLinearGradient(0, dy, 0, o.y);
+      glow.addColorStop(0, "#1a0a10");
+      glow.addColorStop(1, "#a8401c");
+      b.fillStyle = glow;
+      b.fillRect(dx, dy + 10, dw, dh - 10);
+      for (let y = 0; y < 10; y++) {
+        const half = Math.sqrt(Math.max(0, 100 - (10 - y) * (10 - y))) * 2;
+        b.fillRect(dx + dw / 2 - half, dy + y, half * 2, 1);
+      }
+    }
+    const windows = Number(o.props.windows ?? 0);
+    for (let i = 0; i < windows; i++) paintArch(b, { kind: "arch", x: x0 + w * (i + 1) / (windows + 1), y: o.y - 110, props: { width: 44, height: 90 } });
+  }
+  function paintColumn(b, o, tiles) {
+    const h = Math.max(2, Number(o.props.height ?? 3)), x = o.x, g2 = o.y, top = g2 - h * TILE;
+    b.drawImage(tiles, 224, 48, 32, 16, x, top, 32, 16);
+    for (let i = 1; i < h - 1; i++) {
+      const ivy = h > 3 && i % 3 === 2;
+      b.drawImage(tiles, ivy ? 256 : 224, 64 + (i - 1) % 2 * TILE, 32, 16, x, top + i * TILE, 32, 16);
+    }
+    b.drawImage(tiles, 224, 96, 32, 16, x, g2 - TILE, 32, 16);
+    b.drawImage(tiles, 224, 112, 32, 32, x, g2, 32, 32);
+  }
+  function paintLedge(b, o, tiles, groundUnder) {
+    const w = Number(o.props.width ?? 64), x0 = o.x, top = o.y, under = top + 2 * TILE;
+    const feet = [];
+    for (let x = x0 + 8; x < x0 + w - 32; x += 160) feet.push(x);
+    feet.push(x0 + w - 40);
+    for (const x of feet) {
+      const ground = groundUnder(x + 16, under);
+      b.drawImage(tiles, 224, 48, 32, 16, x, under, 32, 16);
+      for (let y = under + TILE; y < ground - TILE; y += TILE) b.drawImage(tiles, 224, 64 + (y - under) / TILE % 2 * TILE, 32, 16, x, y, 32, Math.min(16, ground - TILE - y));
+      b.drawImage(tiles, 224, 96, 32, 16, x, ground - TILE, 32, 16);
+    }
+    for (let x = x0; x < x0 + w; x += TILE) {
+      const piece = 64 + Math.floor(hash3(x, 5) * 4) % 4 * TILE;
+      b.drawImage(tiles, piece, 48, TILE, 32, x, top - TILE, TILE, 32);
+      b.drawImage(tiles, piece, 80, TILE, 16, x, top + TILE, TILE, 16);
+    }
+    b.fillStyle = "#1c0f16";
+    b.fillRect(x0, under, w, 2);
+    for (let x = x0 + 2; x < x0 + w - 2; x += 3) {
+      const len = Math.floor(hash3(x, 9) * 7);
+      if (len < 2) continue;
+      b.fillStyle = hash3(x, 10) > 0.8 ? "#d8cbb0" : "#3a2418";
+      b.fillRect(x, under + 2, 1, len);
+    }
+  }
+  function paintRailing(b, o) {
+    const w = Number(o.props.width ?? 96), h = Number(o.props.height ?? 40), top = o.y - h;
+    for (let x = o.x; x < o.x + w; x += 7) {
+      b.fillStyle = "#16121f";
+      b.fillRect(x, top + 3, 2, h - 3);
+      b.fillStyle = "#3a3150";
+      b.fillRect(x, top + 3, 1, h - 3);
+      b.fillStyle = "#16121f";
+      b.fillRect(x - 1, top + 2, 4, 1);
+      b.fillRect(x, top, 2, 2);
+    }
+    for (const y of [top + 8, o.y - 8]) {
+      b.fillStyle = "#16121f";
+      b.fillRect(o.x - 2, y, w + 2, 2);
+      b.fillStyle = "#3a3150";
+      b.fillRect(o.x - 2, y, w + 2, 1);
+    }
+  }
+  function paintBreach(b, o) {
+    const w = Number(o.props.width ?? 160), h = Number(o.props.height ?? 96);
+    const half = (y, grow) => {
+      const k = y / h, ragged = (hash3(Math.floor(y / 3), o.x) - 0.5) * 14 + (hash3(Math.floor(y / 7), o.x + 1) - 0.5) * 10;
+      return Math.max(0, w / 2 * (1 - k * k) + ragged * (1 - k * 0.5) + grow);
+    };
+    const rows = (grow, color) => {
+      b.fillStyle = color;
+      for (let y = 0; y < h + grow; y++) {
+        const x = half(y, grow);
+        if (x > 0) b.fillRect(Math.round(o.x - x), o.y + y, Math.round(x * 2), 1);
+      }
+    };
+    rows(7, "#1c1930");
+    rows(5, "#5a5080");
+    rows(3, "#3a3358");
+    rows(1, "#16132a");
+    b.save();
+    b.globalCompositeOperation = "destination-out";
+    rows(0, "#000");
+    b.restore();
+    for (let i = 0; i < 9; i++) {
+      const y = Math.floor(hash3(i, o.x + 3) * h * 0.8), side = i % 2 ? 1 : -1, x = o.x + side * (half(y, 2) + 1);
+      b.fillStyle = "#4a416e";
+      b.fillRect(Math.round(x - (side > 0 ? 0 : 5)), y, 5, 3);
+      b.fillStyle = "#221f36";
+      b.fillRect(Math.round(x - (side > 0 ? 0 : 5)), y + 3, 5, 1);
+    }
+  }
+  function paintChainLantern(b, o) {
+    const r = (x2, y2, w, h, color) => {
+      b.fillStyle = color;
+      b.fillRect(x2, y2, w, h);
+    };
+    const x = o.x - 1, top = o.y, len = Number(o.props.length ?? 32);
+    for (let y2 = 0; y2 < len; y2 += 4) r(x, top + y2, 2, 3, y2 % 8 ? "#4a4668" : "#2e2a44");
+    const y = top + len;
+    r(x - 3, y, 8, 2, "#2e2a44");
+    r(x - 2, y + 2, 6, 8, "#1c1828");
+    r(x - 1, y + 3, 4, 6, "#ff9a3a");
+    r(x, y + 4, 2, 3, "#ffe27a");
+    r(x - 3, y + 10, 8, 2, "#2e2a44");
+  }
+  function paintArch(b, o) {
+    const w = Number(o.props.width ?? 80), h = Number(o.props.height ?? 88), rad = w / 2, top = o.y - h;
+    const rows = (grow, color) => {
+      b.fillStyle = color;
+      for (let y = top - grow; y < o.y; y++) {
+        const up = top + rad - y, half = up <= 0 ? rad + grow : Math.sqrt(Math.max(0, (rad + grow) * (rad + grow) - up * up));
+        b.fillRect(Math.round(o.x - half), y, Math.round(half * 2), 1);
+      }
+    };
+    rows(6, "#221f36");
+    rows(5, "#7468a0");
+    rows(3, "#4a416e");
+    rows(1, "#1a1730");
+    b.save();
+    b.globalCompositeOperation = "destination-out";
+    rows(0, "#000");
+    b.restore();
+    b.fillStyle = "#7468a0";
+    b.fillRect(o.x - rad - 8, o.y - 3, w + 16, 3);
+    b.fillStyle = "#2c2646";
+    b.fillRect(o.x - rad - 8, o.y, w + 16, 2);
+  }
+  var PAINTED = { hung: 1, ground: 2, corners: 3, stone: 4, standing: 5 };
+  function paintBackdrop(level, assets, stop = 0) {
+    const { grid } = level, W = level.width, H = level.height;
+    const canvas2 = document.createElement("canvas");
+    canvas2.width = W;
+    canvas2.height = H;
+    const b = canvas2.getContext("2d");
+    b.imageSmoothingEnabled = false;
+    const tiles = assets.image("tiles"), cut = assets.image("tilesCut");
+    const r = (x, y, w, h, color) => {
+      b.fillStyle = color;
+      b.fillRect(x, y, w, h);
+    };
+    r(0, 0, W, H, "rgb(39,38,56)");
+    b.globalAlpha = 0.7;
+    for (let y = 0; y < H; y += 48) for (let x = 0; x < W; x += TILE) {
+      if (hash3(x, y) > 0.5) {
+        b.save();
+        b.translate(x + TILE, 0);
+        b.scale(-1, 1);
+        b.drawImage(tiles, 160, 16, 16, 48, 0, y, 16, 48);
+        b.restore();
+      } else b.drawImage(tiles, 160, 16, 16, 48, x, y, 16, 48);
+    }
+    b.globalAlpha = 1;
+    for (let y = 0; y < H; y += 4) r(0, y, W, 4, `rgba(8,6,22,${(0.3 * (1 - y / H)).toFixed(3)})`);
+    for (let i = 0, n = Math.ceil(W * H / 3e4); i < n; i++) {
+      const x = hash3(i, 11) * W, y = hash3(i, 12) * H, rad = 60 + hash3(i, 13) * 90;
+      const stain = b.createRadialGradient(x, y, 0, x, y, rad);
+      stain.addColorStop(0, "rgba(6,5,18,0.34)");
+      stain.addColorStop(1, "rgba(6,5,18,0)");
+      b.fillStyle = stain;
+      b.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+    }
+    for (let row = 0; row < grid.rows; row++) for (let c = 0; c < grid.cols; c++) {
+      if (!grid.solidAt(c, row) || isSlab(grid, c, row)) continue;
+      for (const dir of [1, -1]) {
+        if (grid.solidAt(c + dir, row)) continue;
+        for (let i = 0; i < 44; i++) r(dir > 0 ? (c + 1) * TILE + i : c * TILE - 1 - i, row * TILE, 1, TILE, `rgba(6,5,16,${(0.34 * (1 - i / 44)).toFixed(3)})`);
+      }
+    }
+    const open = outdoors(level.objects);
+    const earth = open.length ? assets.image("cemetery/tiles") : null;
+    const terrain = earth ? terrainOf(level.objects, W) : null;
+    const groundUnder = (x, from) => {
+      let row = Math.ceil(from / TILE);
+      while (row < grid.rows && !grid.solidAt(Math.floor(x / TILE), row)) row++;
+      const hill = terrain?.[Math.floor(x)];
+      return hill !== void 0 && !Number.isNaN(hill) && hill < row * TILE && hill >= from ? Math.round(hill) : row * TILE;
+    };
+    b.save();
+    b.globalCompositeOperation = "destination-out";
+    b.fillStyle = "#000";
+    for (const o of open) b.fillRect(o.x, o.y, o.w, o.h);
+    b.restore();
+    const decor = (plane) => {
+      for (const o of level.objects) {
+        const kind = KINDS[o.kind];
+        if (!kind || kind.role !== "decor" || kind.plane !== plane) continue;
+        if ("image" in kind) {
+          const [sx, sy, sw, sh] = kind.src;
+          b.drawImage(assets.image(kind.image), sx, sy, sw, sh, o.x - kind.anchor[0], o.y - kind.anchor[1], sw, sh);
+        } else if ("painter" in kind) ({ arch: paintArch, breach: paintBreach, "chain-lantern": paintChainLantern, outdoors: () => {
+        }, masonry: () => {
+        }, flock: () => {
+        }, "ruin-wall": (k, p) => paintRuinWall(k, p, earth ?? tiles), railing: paintRailing, column: (k, p) => paintColumn(k, p, earth ?? tiles), ledge: (k, p) => paintLedge(k, p, earth ?? tiles, groundUnder) })[kind.painter](b, o);
+      }
+    };
+    decor("wall");
+    if (stop === PAINTED.hung) return canvas2;
+    const rect = (o) => ({ x: o.x, y: o.y, w: Number(o.props.width ?? 0), h: Number(o.props.height ?? 0) });
+    const stone = level.objects.filter((o) => o.kind === "masonry").map(rect), rocks = level.objects.filter((o) => o.kind === "rock").map(rect);
+    const out = (c, row) => outside(open, c * TILE + TILE / 2, row * TILE + TILE / 2) && !outside(stone, c * TILE + TILE / 2, row * TILE + TILE / 2);
+    const rocky = (c, row) => outside(rocks, c * TILE + TILE / 2, row * TILE + TILE / 2);
+    const columns = level.objects.filter((o) => o.kind === "column").map((o) => ({ x: o.x, y: o.y - Math.max(2, Number(o.props.height ?? 3)) * TILE, w: 32, h: Math.max(2, Number(o.props.height ?? 3)) * TILE }));
+    const pits = level.objects.filter((o) => o.kind === "spikes").map((o) => ({ x: o.x, y: o.y, w: Number(o.props.width ?? 32), h: 2 * TILE }));
+    const ledges = level.objects.filter((o) => o.kind === "ledge").map((o) => ({ x: o.x, y: o.y, w: Number(o.props.width ?? 64), h: 2 * TILE }));
+    const kept = (c, row) => [columns, pits, ledges].some((set) => outside(set, c * TILE + TILE / 2, row * TILE + TILE / 2));
+    for (let row = 0; row < grid.rows; row++) for (let c = 0; c < grid.cols; c++) {
+      if (!earth || !grid.solidAt(c, row) || !out(c, row) || kept(c, row)) continue;
+      const x = c * TILE, y = row * TILE, open2 = !grid.solidAt(c, row - 1);
+      if (rocky(c, row)) {
+        const piece = 320 + c % 5 * TILE;
+        if (open2) b.drawImage(earth, piece, 64, TILE, 48, x, y - TILE, TILE, 48);
+        else if (!grid.solidAt(c, row - 2)) {
+        } else b.drawImage(earth, piece, grid.solidAt(c, row - 3) ? 120 : 104, TILE, 16, x, y, TILE, 16);
+      } else {
+        const piece = 64 + Math.floor(hash3(c, 3) * 4) % 4 * TILE;
+        if (open2) b.drawImage(earth, piece, 48, TILE, 32, x, y - TILE, TILE, 32);
+        else if (!grid.solidAt(c, row - 2)) b.drawImage(earth, piece, 80, TILE, 16, x, y, TILE, 16);
+        else r(x, y, TILE, TILE, "#000022");
+      }
+    }
+    if (earth) for (const p of pits) for (let x = p.x; x < p.x + p.w; x += TILE) {
+      const piece = 128 + Math.floor(x / TILE) % 2 * TILE;
+      b.drawImage(earth, piece, 64, TILE, 32, x, p.y, TILE, 32);
+    }
+    const hills = terrain;
+    if (hills && earth) for (let x = 0; x < W; x++) {
+      if (Number.isNaN(hills[x])) continue;
+      const y = Math.round(hills[x]);
+      let row = Math.floor(y / TILE) + 1;
+      while (row < grid.rows && !grid.solidAt(Math.floor(x / TILE), row)) row++;
+      const under = row * TILE + TILE;
+      if (under > y + 32) r(x, y + 32, 1, under - y - 32, "#000022");
+      b.drawImage(earth, 64 + x % 64, 48, 1, 48, x, y - TILE, 1, 48);
+    }
+    if (stop === PAINTED.ground) return canvas2;
+    b.save();
+    b.globalCompositeOperation = "source-atop";
+    const shade = (x, y0, y1, dark0, dark1) => {
+      const fade = b.createLinearGradient(0, y0, 0, y1);
+      fade.addColorStop(0, `rgba(6,5,16,${dark0})`);
+      fade.addColorStop(1, `rgba(6,5,16,${dark1})`);
+      b.fillStyle = fade;
+      b.fillRect(x, Math.min(y0, y1), TILE, Math.abs(y1 - y0));
+    };
+    for (let row = 0; row < grid.rows; row++) for (let c = 0; c < grid.cols; c++) {
+      if (!grid.solidAt(c, row) || earth && out(c, row)) continue;
+      if (!grid.solidAt(c, row - 1)) shade(c * TILE, row * TILE - CORNER_UP, row * TILE, 0, CORNER_DARK);
+      if (isSlab(grid, c, row)) shade(c * TILE, row * TILE + 12, row * TILE + 12 + CORNER_DOWN, CORNER_DARK, 0);
+    }
+    b.restore();
+    if (stop === PAINTED.corners) return canvas2;
+    for (let row = 0; row < grid.rows; row++) for (let c = 0; c < grid.cols; c++) {
+      if (!grid.solidAt(c, row) || isSlab(grid, c, row) || earth && out(c, row)) continue;
+      const x = c * TILE, y = row * TILE;
+      const faced = c > 0 && !grid.solidAt(c - 1, row) || c < grid.cols - 1 && !grid.solidAt(c + 1, row);
+      if (faced) b.drawImage(tiles, 288 + c % 2 * TILE, 96 + row % 2 * TILE, TILE, TILE, x, y, TILE, TILE);
+      else r(x, y, TILE, TILE, FILL);
+    }
+    for (let row = 0; row < grid.rows; row++) for (let c = 0; c < grid.cols; c++) {
+      if (!grid.solidAt(c, row) || grid.solidAt(c, row - 1) || isSlab(grid, c, row) || earth && out(c, row)) continue;
+      const [sx, sy] = floorPiece(c);
+      b.drawImage(tiles, sx, sy, TILE, 40, c * TILE, row * TILE - 1, TILE, 40);
+    }
+    for (let row = 0; row < grid.rows; row++) for (let c = 0; c < grid.cols; c++) {
+      if (!isSlab(grid, c, row) || earth && out(c, row)) continue;
+      const [sx, sy] = floorPiece(c), x = c * TILE, y = row * TILE;
+      b.drawImage(tiles, sx, sy, TILE, 12, x, y - 1, TILE, 12);
+      b.drawImage(cut, sx, sy + 12, TILE, 28, x, y + 11, TILE, 28);
+    }
+    for (const end of slabEnds(grid)) {
+      const x = end.col * TILE, y = end.row * TILE, left = end.side === "left";
+      if (end.against === "air") r(left ? x : x + TILE - 1, y + 1, 1, 11, "rgba(20,10,30,0.6)");
+      else {
+        const at = left ? x : x + TILE;
+        for (let k = 0; k < 14; k++) {
+          const w = 14 - k;
+          r(left ? at : at - w, y + 33 + k, w, 1, k < 2 ? "#8a7aa8" : "#4a3a66");
+          r(left ? at + w - 1 : at - w, y + 33 + k, 1, 1, "#2c2040");
+        }
+      }
+    }
+    if (stop === PAINTED.stone) return canvas2;
+    decor("back");
+    if (stop === PAINTED.standing) return canvas2;
+    for (let row = 0; row < grid.rows; row++) for (let c = 0; c < grid.cols; c++) {
+      if (!grid.ladderAt(c, row)) continue;
+      const x = c * TILE, y = row * TILE, leftRail = !grid.ladderAt(c - 1, row);
+      const rx = leftRail ? x + 2 : x + TILE - 5, sx = leftRail ? x + 5 : x;
+      r(rx + 4, y + 2, 3, TILE, "rgba(5,4,12,0.3)");
+      r(rx, y, 3, TILE, "#5a3524");
+      r(rx, y, 1, TILE, "#8a5636");
+      r(rx + 2, y, 1, TILE, "#3a2018");
+      for (const ry of [3, 11]) {
+        r(sx, y + ry, TILE - 5, 2, "#a26a3a");
+        r(sx, y + ry + 2, TILE - 5, 1, "rgba(0,0,0,0.35)");
+      }
+    }
+    return canvas2;
+  }
+
+  // src/render/lighting.ts
+  var probe = {};
+  var SOAK = 40;
+  var FAN = 64;
+  var NUDGE = 5e-4;
+  function occluders(grid) {
+    const out = [];
+    for (let r = 0; r <= grid.rows; r++) {
+      for (let c = 0, start = -1; c <= grid.cols; c++) {
+        const edge = c < grid.cols && grid.solidAt(c, r - 1) !== grid.solidAt(c, r);
+        if (edge && start < 0) start = c;
+        if (!edge && start >= 0) {
+          out.push({ x0: start * TILE, y0: r * TILE, x1: c * TILE, y1: r * TILE });
+          start = -1;
+        }
+      }
+    }
+    for (let c = 0; c <= grid.cols; c++) {
+      for (let r = 0, start = -1; r <= grid.rows; r++) {
+        const edge = r < grid.rows && grid.solidAt(c - 1, r) !== grid.solidAt(c, r);
+        if (edge && start < 0) start = r;
+        if (!edge && start >= 0) {
+          out.push({ x0: c * TILE, y0: start * TILE, x1: c * TILE, y1: r * TILE });
+          start = -1;
+        }
+      }
+    }
+    return out;
+  }
+  function rayHit(ox, oy, dx, dy, s) {
+    if (s.y0 === s.y1) {
+      if (Math.abs(dy) < 1e-9) return Infinity;
+      const t2 = (s.y0 - oy) / dy;
+      if (t2 <= 1e-6) return Infinity;
+      const x = ox + dx * t2;
+      return x >= s.x0 - 1e-6 && x <= s.x1 + 1e-6 ? t2 : Infinity;
+    }
+    if (Math.abs(dx) < 1e-9) return Infinity;
+    const t = (s.x0 - ox) / dx;
+    if (t <= 1e-6) return Infinity;
+    const y = oy + dy * t;
+    return y >= s.y0 - 1e-6 && y <= s.y1 + 1e-6 ? t : Infinity;
+  }
+  function visibilityPolygon(segments, x, y, radius) {
+    const near = segments.filter((s) => s.x1 >= x - radius && s.x0 <= x + radius && s.y1 >= y - radius && s.y0 <= y + radius);
+    const angles = [];
+    for (let i = 0; i < FAN; i++) angles.push(i / FAN * Math.PI * 2 - Math.PI);
+    for (const s of near) {
+      for (const [px, py] of [[s.x0, s.y0], [s.x1, s.y1]]) {
+        const a = Math.atan2(py - y, px - x);
+        angles.push(a - NUDGE, a, a + NUDGE);
+      }
+    }
+    angles.sort((a, b) => a - b);
+    const poly = [];
+    for (const a of angles) {
+      const dx = Math.cos(a), dy = Math.sin(a);
+      let t = Infinity;
+      for (const s of near) {
+        const h = rayHit(x, y, dx, dy, s);
+        if (h < t) t = h;
+      }
+      const d = Math.min(radius, t + SOAK);
+      poly.push(x + dx * d, y + dy * d);
+    }
+    return poly;
+  }
+  function inPolygon(poly, px, py) {
+    let inside = false;
+    for (let i = 0, j = poly.length - 2; i < poly.length; j = i, i += 2) {
+      const xi = poly[i], yi = poly[i + 1], xj = poly[j], yj = poly[j + 1];
+      if (yi > py !== yj > py && px < (xj - xi) * (py - yi) / (yj - yi) + xi) inside = !inside;
+    }
+    return inside;
+  }
+  function levelLights(level) {
+    const out = [];
+    for (const o of level.objects) {
+      const kind = KINDS[o.kind];
+      if (!kind || kind.role !== "decor") continue;
+      const hang = "painter" in kind ? Number(o.props.length ?? 0) : 0;
+      for (const l of kind.lights) out.push({ x: o.x + l.dx, y: o.y + l.dy + hang, radius: l.radius, strength: l.strength, flicker: l.flicker, color: l.color, cool: l.cool });
+    }
+    return out;
+  }
+  function shafts(level) {
+    const out = [];
+    for (const o of level.objects) {
+      const kind = KINDS[o.kind];
+      if (kind && kind.role === "decor" && "image" in kind && kind.shaft) out.push({ x: o.x - kind.anchor[0], y: o.y - kind.anchor[1] });
+    }
+    return out;
+  }
+  function shaftReach(segments, wx, wy) {
+    return visibilityPolygon(segments, wx + 80, wy + 63, 300);
+  }
+  function clipTo(k, poly) {
+    k.beginPath();
+    for (let i = 0; i < poly.length; i += 2) {
+      if (i) k.lineTo(poly[i], poly[i + 1]);
+      else k.moveTo(poly[i], poly[i + 1]);
+    }
+    k.closePath();
+    k.clip();
+  }
+  function shaftPath(k, wx, wy) {
+    k.beginPath();
+    k.moveTo(wx + 54, wy + 62);
+    k.lineTo(wx + 106, wy + 62);
+    k.lineTo(wx + 236, wy + 300);
+    k.lineTo(wx + 136, wy + 300);
+    k.closePath();
+  }
+  var MARGIN2 = 16;
+  var RES = 2;
+  var FALL = [0, 0.08, 0.18, 0.3, 0.45, 0.6, 0.75, 0.88, 1];
+  var soft = (px) => detail.level >= FULL ? `blur(${px}px)` : "none";
+  var SOFT = 1.5;
+  var WASH = 0.3;
+  var COOL_WASH = 0.04;
+  var OVER = 0.8;
+  var HAZE = 0.1;
+  var DEEP = 0.8;
+  var FLICK = 0.09;
+  var SWAY2 = 1.6;
+  var SHEEN = 0.5;
+  var SHEEN_WET = 1;
+  function project(k, l, c) {
+    const { lean, rise } = leanOf(l, c.x, c.feet);
+    k.translate(c.x, c.feet);
+    k.transform(1, 0, -lean, rise, 0, 0);
+    k.translate(-c.x, -c.feet);
+  }
+  var LightSheet = class {
+    segments;
+    fixed;
+    beams;
+    /** What each shaft of moonlight reaches, as a polygon, in the order of shafts(). */
+    beamReach;
+    still = /* @__PURE__ */ new Map();
+    // polygons of lamps that do not move (embers, the door)
+    // The maps, all at a RES-th of the size of the picture (and its margin).
+    map = null;
+    // what the lamps of fire add, on black
+    cool = null;
+    // what the cool lamps add (the moon, a flash), on black
+    one = null;
+    // one lamp, while the shadows of the bodies are cut out of it
+    lit = null;
+    // the ambient light and the lamps: what multiplies the picture
+    hot = null;
+    // the lamps of fire, squared: their light close to the flame
+    air = null;
+    // all the lamps, spread wide: the light in the air
+    raw = null;
+    // the picture before the light, multiplied by the hot lamps
+    glint = null;
+    // the light caught by the top edge of the stone
+    shown = [];
+    // the lamps of the last frame, for sample()
+    edges;
+    // the top edge of the stone, where it catches the light
+    wet;
+    ambient = [255, 255, 255];
+    moon = [255, 255, 255];
+    // the ambient light out of doors
+    open;
+    // the places out of doors
+    stone;
+    // the stone of the grid, a byte a cell: for the graphics card
+    cols;
+    rows;
+    base = null;
+    // for the graphics card: the ambient light, its alpha cut by the deep shadows
+    hazeGL = false;
+    // the light in the air of the last frame is the graphics card's
+    /** The relief of the painted room (bumps.ts), set by the stage: the graphics card brings it out under the lamps. */
+    normals = null;
+    constructor(level) {
+      this.segments = occluders(level.grid);
+      this.fixed = levelLights(level).map((light) => ({ light, poly: visibilityPolygon(this.segments, light.x, light.y, light.radius * 1.07) }));
+      this.beams = shafts(level);
+      this.open = outdoors(level.objects);
+      this.beamReach = this.beams.map((b) => shaftReach(this.segments, b.x, b.y));
+      this.wet = level.settings.rain || level.settings.water > 0;
+      const grid = level.grid;
+      this.cols = grid.cols;
+      this.rows = grid.rows;
+      this.stone = new Uint8Array(grid.cols * grid.rows);
+      for (let r = 0; r < grid.rows; r++) for (let c = 0; c < grid.cols; c++) if (grid.solidAt(c, r)) this.stone[r * grid.cols + c] = 255;
+      this.edges = Object.assign(document.createElement("canvas"), { width: level.width, height: level.height });
+      const e = this.edges.getContext("2d");
+      for (let row = 1; row < grid.rows; row++) for (let c = 0; c < grid.cols; c++) {
+        if (!grid.solidAt(c, row) || grid.solidAt(c, row - 1)) continue;
+        e.fillStyle = "#fff";
+        e.fillRect(c * TILE, row * TILE - 1, TILE, 1);
+        e.fillStyle = "rgba(255,255,255,0.4)";
+        e.fillRect(c * TILE, row * TILE, TILE, 1);
+      }
+    }
+    // The light of one lamp, inside what it can see.
+    pour(k, l, poly, radius, strength) {
+      k.save();
+      clipTo(k, poly);
+      const [r, g2, b] = l.color, gr = k.createRadialGradient(l.x, l.y, 0, l.x, l.y, radius);
+      for (const d of FALL) {
+        const w = (1 - d * d) * (1 - d * d);
+        gr.addColorStop(d, `rgba(${r},${g2},${b},${(strength * w).toFixed(3)})`);
+      }
+      k.fillStyle = gr;
+      k.beginPath();
+      k.arc(l.x, l.y, radius, 0, Math.PI * 2);
+      k.fill();
+      k.restore();
+    }
+    // Adds a lamp to its map. Where a body stands in its light, the shadow of the body is cut out of
+    // it first: the outline of the body, standing on its feet and leaning away from the lamp.
+    add(l, poly, radius, strength, casters, camX, camY) {
+      const map = (l.cool ? this.cool : this.map).getContext("2d");
+      const cast = casters.filter((c) => c.own !== l && shadowOf(l, c.x, c.y));
+      if (!cast.length) {
+        this.pour(map, l, poly, radius, strength);
+        return;
+      }
+      const one = this.one.getContext("2d");
+      const x = Math.floor((l.x - radius - camX + MARGIN2) / RES), y = Math.floor((l.y - radius - camY + MARGIN2) / RES), size = Math.ceil(radius * 2 / RES) + 2;
+      one.setTransform(1, 0, 0, 1, 0, 0);
+      one.globalCompositeOperation = "source-over";
+      one.globalAlpha = 1;
+      one.clearRect(x, y, size, size);
+      one.setTransform(1 / RES, 0, 0, 1 / RES, (MARGIN2 - camX) / RES, (MARGIN2 - camY) / RES);
+      this.pour(one, l, poly, radius, strength);
+      one.globalCompositeOperation = "destination-out";
+      for (const c of cast) {
+        const s = shadowOf(l, c.x, c.y);
+        one.save();
+        project(one, l, c);
+        one.globalAlpha = s.alpha;
+        c.draw(one);
+        one.restore();
+      }
+      map.save();
+      map.setTransform(1, 0, 0, 1, 0, 0);
+      map.drawImage(this.one, x, y, size, size, x, y, size, size);
+      map.restore();
+    }
+    /**
+     * Multiplies what has been drawn by the light. `moving` lamps are worked out afresh; `resting`
+     * ones (which may come and go but never move) are worked out the first time they are seen.
+     * The bodies in `casters` throw their shadow on the wall behind them.
+     */
+    draw(g2, camX, camY, darkness, resting, moving, t, casters) {
+      const W = VIEW_W + MARGIN2 * 2, H = VIEW_H + MARGIN2 * 2, w = W / RES, h = H / RES;
+      const make = () => Object.assign(document.createElement("canvas"), { width: w, height: h });
+      this.map ??= make();
+      this.cool ??= make();
+      this.one ??= make();
+      this.lit ??= make();
+      this.hot ??= make();
+      this.air ??= make();
+      const k = this.map.getContext("2d"), cool = this.cool.getContext("2d");
+      const toMap = (m) => m.setTransform(1 / RES, 0, 0, 1 / RES, (MARGIN2 - camX) / RES, (MARGIN2 - camY) / RES);
+      for (const m of [k, cool]) {
+        m.setTransform(1, 0, 0, 1, 0, 0);
+        m.globalCompositeOperation = "source-over";
+        m.filter = "none";
+        m.fillStyle = "#000";
+        m.fillRect(0, 0, w, h);
+        m.globalCompositeOperation = "lighter";
+        toMap(m);
+      }
+      const seen = (l) => l.x + l.radius > camX - MARGIN2 && l.x - l.radius < camX + VIEW_W + MARGIN2 && l.y + l.radius > camY - MARGIN2 && l.y - l.radius < camY + VIEW_H + MARGIN2;
+      this.shown = [];
+      for (const { light, poly } of this.fixed) {
+        if (!seen(light)) continue;
+        let lamp = light;
+        if (light.flicker) {
+          const seed = light.x * 0.37 + light.y * 0.11, f = light.flicker, sway = SWAY2;
+          lamp = { ...light, x: light.x + f * sway * flame(t * 0.8, seed + 5), y: light.y + f * sway * 0.6 * flame(t * 1.1, seed + 9) };
+          const breath = f * flame(t, seed);
+          this.add(lamp, poly, light.radius * (1 + 0.05 * breath), light.strength * (1 + FLICK * breath), casters, camX, camY);
+        } else this.add(light, poly, light.radius, light.strength, casters, camX, camY);
+        this.shown.push({ light: lamp, poly });
+      }
+      for (const l of resting) {
+        if (!seen(l)) continue;
+        const key = `${l.x},${l.y},${l.radius}`;
+        let poly = this.still.get(key);
+        if (!poly) {
+          poly = visibilityPolygon(this.segments, l.x, l.y, l.radius);
+          this.still.set(key, poly);
+        }
+        this.add(l, poly, l.radius, l.strength, casters, camX, camY);
+        this.shown.push({ light: l, poly });
+      }
+      for (const l of moving) {
+        if (!seen(l)) continue;
+        const poly = visibilityPolygon(this.segments, l.x, l.y, l.radius);
+        this.add(l, poly, l.radius, l.strength, casters, camX, camY);
+        this.shown.push({ light: l, poly });
+      }
+      this.beams.forEach((b, i) => {
+        const fade = cool.createLinearGradient(b.x + 80, b.y + 62, b.x + 186, b.y + 300);
+        fade.addColorStop(0, "rgba(150,172,255,0.42)");
+        fade.addColorStop(1, "rgba(150,172,255,0)");
+        cool.save();
+        clipTo(cool, this.beamReach[i]);
+        cool.fillStyle = fade;
+        shaftPath(cool, b.x, b.y);
+        cool.fill();
+        cool.restore();
+      });
+      probe.mark?.("maps");
+      const gpu = lightMode.gl ? lightGL(MARGIN2, RES) : null;
+      if (gpu) {
+        try {
+          this.drawGL(gpu, g2, camX, camY, darkness, casters, make, toMap);
+          return;
+        } catch (err) {
+          console.warn("the light goes back to the canvas:", err);
+          gpu.ok = false;
+        }
+      }
+      this.hazeGL = false;
+      const one = this.one.getContext("2d");
+      const soften = (m) => {
+        one.setTransform(1, 0, 0, 1, 0, 0);
+        one.globalCompositeOperation = "source-over";
+        one.globalAlpha = 1;
+        one.clearRect(0, 0, w, h);
+        one.drawImage(m.canvas, 0, 0);
+        m.setTransform(1, 0, 0, 1, 0, 0);
+        m.globalCompositeOperation = "source-over";
+        m.filter = soft(SOFT);
+        m.drawImage(this.one, 0, 0);
+        m.filter = "none";
+      };
+      soften(k);
+      soften(cool);
+      this.ambient = ambientOf(darkness);
+      const q = this.lit.getContext("2d");
+      q.setTransform(1, 0, 0, 1, 0, 0);
+      q.globalCompositeOperation = "source-over";
+      q.globalAlpha = 1;
+      q.fillStyle = `rgb(${this.ambient[0]},${this.ambient[1]},${this.ambient[2]})`;
+      q.fillRect(0, 0, w, h);
+      this.moon = moonlit(darkness);
+      q.fillStyle = `rgb(${this.moon[0]},${this.moon[1]},${this.moon[2]})`;
+      for (const o of this.open) q.fillRect((o.x + MARGIN2 - camX) / RES, (o.y + MARGIN2 - camY) / RES, o.w / RES, o.h / RES);
+      q.globalCompositeOperation = "lighter";
+      q.drawImage(this.map, 0, 0);
+      q.drawImage(this.cool, 0, 0);
+      q.globalCompositeOperation = "source-over";
+      q.filter = soft(SOFT);
+      toMap(q);
+      for (const c of detail.level > BARE ? casters : []) {
+        const lamp = keyLight(this.shown.filter((s2) => s2.light !== c.own && inPolygon(s2.poly, c.x, c.y)).map((s2) => s2.light), c.x, c.y);
+        const s = lamp && shadowOf(lamp, c.x, c.y);
+        if (!lamp || !s) continue;
+        q.save();
+        project(q, lamp, c);
+        q.globalAlpha = s.alpha * DEEP;
+        c.draw(q);
+        q.restore();
+      }
+      q.filter = "none";
+      probe.mark?.("lit");
+      const hk = this.hot.getContext("2d");
+      hk.globalCompositeOperation = "source-over";
+      hk.drawImage(this.map, 0, 0);
+      hk.globalCompositeOperation = "multiply";
+      hk.drawImage(this.map, 0, 0);
+      one.setTransform(1, 0, 0, 1, 0, 0);
+      one.globalCompositeOperation = "source-over";
+      one.drawImage(this.map, 0, 0);
+      one.globalCompositeOperation = "lighter";
+      one.drawImage(this.cool, 0, 0);
+      const ak = this.air.getContext("2d");
+      ak.clearRect(0, 0, w, h);
+      ak.globalCompositeOperation = "source-over";
+      ak.filter = soft(12 / RES);
+      ak.drawImage(this.one, 0, 0);
+      ak.filter = "none";
+      probe.mark?.("air");
+      this.raw ??= Object.assign(document.createElement("canvas"), { width: VIEW_W, height: VIEW_H });
+      const r = this.raw.getContext("2d");
+      r.globalCompositeOperation = "source-over";
+      r.drawImage(g2.canvas, 0, 0);
+      r.globalCompositeOperation = "multiply";
+      r.imageSmoothingEnabled = true;
+      r.drawImage(this.hot, -MARGIN2, -MARGIN2, W, H);
+      g2.save();
+      g2.setTransform(1, 0, 0, 1, 0, 0);
+      g2.imageSmoothingEnabled = true;
+      g2.globalCompositeOperation = "multiply";
+      g2.drawImage(this.lit, -MARGIN2, -MARGIN2, W, H);
+      g2.globalCompositeOperation = "screen";
+      g2.globalAlpha = OVER;
+      g2.drawImage(this.raw, 0, 0);
+      g2.globalAlpha = WASH;
+      g2.drawImage(this.hot, -MARGIN2, -MARGIN2, W, H);
+      g2.globalAlpha = COOL_WASH;
+      g2.drawImage(this.cool, -MARGIN2, -MARGIN2, W, H);
+      g2.restore();
+      const sheen = this.wet ? SHEEN_WET : SHEEN;
+      if (sheen > 0) {
+        this.glint ??= Object.assign(document.createElement("canvas"), { width: VIEW_W, height: VIEW_H });
+        const e = this.glint.getContext("2d");
+        e.globalCompositeOperation = "source-over";
+        e.globalAlpha = 1;
+        e.imageSmoothingEnabled = true;
+        e.clearRect(0, 0, VIEW_W, VIEW_H);
+        e.drawImage(this.hot, -MARGIN2, -MARGIN2, W, H);
+        if (this.wet) {
+          e.globalCompositeOperation = "lighter";
+          e.globalAlpha = 0.6;
+          e.drawImage(this.cool, -MARGIN2, -MARGIN2, W, H);
+          e.globalAlpha = 1;
+        }
+        e.globalCompositeOperation = "destination-in";
+        e.drawImage(this.edges, -camX, -camY);
+        g2.save();
+        g2.setTransform(1, 0, 0, 1, 0, 0);
+        g2.globalCompositeOperation = "screen";
+        g2.globalAlpha = sheen;
+        g2.drawImage(this.glint, 0, 0);
+        g2.restore();
+      }
+      probe.mark?.("composite");
+    }
+    // The same light, the maps handed to the graphics card. The base is drawn here: the ambient light, the moon
+    // out of doors, and the deep shadow of each body cut out of its alpha (the card softens it).
+    drawGL(gpu, g2, camX, camY, darkness, casters, make, toMap) {
+      this.base ??= make();
+      const q = this.base.getContext("2d"), w = this.base.width, h = this.base.height;
+      q.setTransform(1, 0, 0, 1, 0, 0);
+      q.globalCompositeOperation = "source-over";
+      q.globalAlpha = 1;
+      q.filter = "none";
+      this.ambient = ambientOf(darkness);
+      q.fillStyle = `rgb(${this.ambient[0]},${this.ambient[1]},${this.ambient[2]})`;
+      q.fillRect(0, 0, w, h);
+      this.moon = moonlit(darkness);
+      q.fillStyle = `rgb(${this.moon[0]},${this.moon[1]},${this.moon[2]})`;
+      for (const o of this.open) q.fillRect((o.x + MARGIN2 - camX) / RES, (o.y + MARGIN2 - camY) / RES, o.w / RES, o.h / RES);
+      q.globalCompositeOperation = "destination-out";
+      toMap(q);
+      for (const c of detail.level > BARE ? casters : []) {
+        const lamp = keyLight(this.shown.filter((s2) => s2.light !== c.own && inPolygon(s2.poly, c.x, c.y)).map((s2) => s2.light), c.x, c.y);
+        const s = lamp && shadowOf(lamp, c.x, c.y);
+        if (!lamp || !s) continue;
+        q.save();
+        project(q, lamp, c);
+        q.globalAlpha = s.alpha * DEEP;
+        c.draw(q);
+        q.restore();
+      }
+      probe.mark?.("base");
+      gpu.useGrid(this.stone, this.cols, this.rows);
+      gpu.compose({
+        picture: g2.canvas,
+        fire: this.map,
+        cool: this.cool,
+        base: this.base,
+        camX,
+        camY,
+        margin: MARGIN2,
+        res: RES,
+        soft: SOFT,
+        airSoft: 12 / RES,
+        over: OVER,
+        wash: WASH,
+        coolWash: COOL_WASH,
+        sheen: this.wet ? SHEEN_WET : SHEEN,
+        wet: this.wet,
+        normals: this.normals,
+        lamps: this.shown.map((s) => s.light).filter((l) => !l.cool)
+      });
+      g2.save();
+      g2.setTransform(1, 0, 0, 1, 0, 0);
+      g2.globalCompositeOperation = "copy";
+      g2.globalAlpha = 1;
+      g2.imageSmoothingEnabled = false;
+      g2.drawImage(gpu.canvas, 0, 0, VIEW_W, VIEW_H, 0, 0, VIEW_W, VIEW_H);
+      g2.restore();
+      this.hazeGL = true;
+      probe.mark?.("composite");
+    }
+    /** The light that hangs in the air round the lamps, laid over the finished picture. */
+    haze(g2) {
+      const gpu = this.hazeGL ? lightGL(MARGIN2, RES) : null;
+      if (gpu) {
+        const [x, y, w, h] = gpu.airRect;
+        g2.save();
+        g2.setTransform(1, 0, 0, 1, 0, 0);
+        g2.imageSmoothingEnabled = true;
+        g2.globalCompositeOperation = "screen";
+        g2.globalAlpha = HAZE;
+        g2.drawImage(gpu.canvas, x, y, w, h, -MARGIN2, -MARGIN2, VIEW_W + MARGIN2 * 2, VIEW_H + MARGIN2 * 2);
+        g2.restore();
+        return;
+      }
+      if (!this.air) return;
+      g2.save();
+      g2.setTransform(1, 0, 0, 1, 0, 0);
+      g2.imageSmoothingEnabled = true;
+      g2.globalCompositeOperation = "screen";
+      g2.globalAlpha = HAZE;
+      g2.drawImage(this.air, -MARGIN2, -MARGIN2, VIEW_W + MARGIN2 * 2, VIEW_H + MARGIN2 * 2);
+      g2.restore();
+    }
+    /** The windows that throw a shaft of moonlight: the top-left corner of each. */
+    get windows() {
+      return this.beams;
+    }
+    /** The lamps of the last frame, where they were (a flame where it swayed to). */
+    get lampsNow() {
+      return this.shown.map((s) => s.light);
+    }
+    /** The ambient light of the last frame. */
+    get ambientNow() {
+      return this.ambient;
+    }
+    /** The light at a point of the level, as of the last frame: its colour, and the lamp that gives most of it (`not` left aside). */
+    sample(x, y, not = null) {
+      const reaching = this.shown.filter((s) => inPolygon(s.poly, x, y)).map((s) => s.light);
+      return { color: lightAt(reaching, outside(this.open, x, y) ? this.moon : this.ambient, x, y), key: keyLight(reaching.filter((l) => l !== not), x, y) };
+    }
+  };
+
   // src/level/tiled.ts
   var LevelError = class extends Error {
     constructor(message) {
@@ -3026,27 +5226,6 @@
   var table = globalThis.LEVELS ?? {};
   var LEVELS2 = table;
   var LEVEL_NAMES = Object.keys(table);
-
-  // src/sim/terrain.ts
-  function hillShape(u) {
-    const v = Math.max(0, Math.min(1, u));
-    return v * v * (3 - 2 * v);
-  }
-  function terrainOf(objects, width) {
-    const hills = objects.filter((o) => o.kind === "hill");
-    if (!hills.length) return null;
-    const t = new Float32Array(Math.ceil(width)).fill(NaN);
-    for (const o of hills) {
-      const w = Number(o.props.width ?? 160), h = Number(o.props.height ?? 48), top = Math.min(w, Number(o.props.top ?? w / 3));
-      const rise = Math.max(1, (w - top) / 2);
-      for (let x = Math.max(0, Math.floor(o.x)); x < Math.min(t.length, o.x + w); x++) {
-        const d = x - o.x, u = d < rise ? hillShape(d / rise) : d < rise + top ? 1 : hillShape((w - d) / rise);
-        const y = o.y - h * u;
-        if (Number.isNaN(t[x]) || y < t[x]) t[x] = y;
-      }
-    }
-    return t;
-  }
 
   // src/sim/reaper.ts
   var REAPER = {
@@ -3531,7 +5710,7 @@
   }
 
   // src/sim/fall.ts
-  var FALL = {
+  var FALL2 = {
     grace: 2,
     // seconds the tower holds before it starts to come down
     top: -60,
@@ -3545,7 +5724,7 @@
     gravity: 900
   };
   function makeFall(speed) {
-    return { y: FALL.top, speed, t: 0, next: FALL.every, rocks: [], seed: 2654435769 };
+    return { y: FALL2.top, speed, t: 0, next: FALL2.every, rocks: [], seed: 2654435769 };
   }
   function chance(f) {
     f.seed = f.seed + 1831565813 >>> 0;
@@ -3557,17 +5736,17 @@
   var touches = (r, a) => r.x + r.size / 2 > a.x && r.x - r.size / 2 < a.x + a.w && r.y + r.size / 2 > a.y && r.y - r.size / 2 < a.y + a.h;
   function stepFall(f, a, crush, dt) {
     f.t += dt;
-    if (f.t > FALL.grace) f.y += f.speed * dt;
+    if (f.t > FALL2.grace) f.y += f.speed * dt;
     if ((f.next -= dt) <= 0) {
-      f.next = FALL.every;
-      f.rocks.push({ x: 24 + chance(f) * (a.width - 48), y: f.y + FALL.ahead, vy: 30, size: 7 + Math.floor(chance(f) * 8) });
+      f.next = FALL2.every;
+      f.rocks.push({ x: 24 + chance(f) * (a.width - 48), y: f.y + FALL2.ahead, vy: 30, size: 7 + Math.floor(chance(f) * 8) });
     }
     const hero2 = a.hero;
     f.rocks = f.rocks.filter((r) => {
-      r.vy += FALL.gravity * dt;
+      r.vy += FALL2.gravity * dt;
       r.y += r.vy * dt;
       if (a.playing && touches(r, hero2)) {
-        a.hurt(hero2.x + hero2.w / 2 >= r.x ? 1 : -1, FALL.rock, true);
+        a.hurt(hero2.x + hero2.w / 2 >= r.x ? 1 : -1, FALL2.rock, true);
         a.emit({ type: "debris", x: r.x, y: r.y, count: 8 });
         return false;
       }
@@ -5109,15 +7288,30 @@
     return x > hero2.x - BESIDE && x < hero2.x + hero2.w + BESIDE && y > hero2.y - ABOVE && y < hero2.y + hero2.h;
   }
 
-  // src/render/detail.ts
-  var FULL = 2;
-  var BARE = 0;
-  var detail = { level: FULL };
-  var WORK = 9;
-  var BETWEEN = 24;
-  function nextDetail(level, seen) {
-    const struggling = seen.work > WORK || seen.touch && seen.between > BETWEEN;
-    return struggling ? Math.max(BARE, level - 1) : level;
+  // src/render/bumps.ts
+  function normalMap(room) {
+    const W = room.width, H = room.height, src = room.getContext("2d").getImageData(0, 0, W, H).data;
+    const height = new Float32Array(W * H);
+    for (let i = 0; i < W * H; i++) height[i] = src[i * 4 + 3] < 8 ? 0 : (0.3 * src[i * 4] + 0.59 * src[i * 4 + 1] + 0.11 * src[i * 4 + 2]) / 255;
+    const out = new ImageData(W, H), o = out.data, at = (x, y) => height[Math.min(H - 1, Math.max(0, y)) * W + Math.min(W - 1, Math.max(0, x))];
+    const STEEP2 = 2.2;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const dx = at(x + 1, y - 1) + 2 * at(x + 1, y) + at(x + 1, y + 1) - (at(x - 1, y - 1) + 2 * at(x - 1, y) + at(x - 1, y + 1));
+      const dy = at(x - 1, y + 1) + 2 * at(x, y + 1) + at(x + 1, y + 1) - (at(x - 1, y - 1) + 2 * at(x, y - 1) + at(x + 1, y - 1));
+      let nx = -dx * STEEP2, ny = -dy * STEEP2, nz = 1;
+      const l = Math.hypot(nx, ny, nz);
+      nx /= l;
+      ny /= l;
+      nz /= l;
+      const i = (y * W + x) * 4;
+      o[i] = Math.round((nx * 0.5 + 0.5) * 255);
+      o[i + 1] = Math.round((ny * 0.5 + 0.5) * 255);
+      o[i + 2] = Math.round((nz * 0.5 + 0.5) * 255);
+      o[i + 3] = 255;
+    }
+    const c = Object.assign(document.createElement("canvas"), { width: W, height: H });
+    c.getContext("2d").putImageData(out, 0, 0);
+    return c;
   }
 
   // src/render/ash.ts
@@ -5433,13 +7627,13 @@
       k.fillRect(-r, -r, r * 2, r * 2);
     }
     /** The glow of what is bright, over the picture as it is. */
-    glow(g2) {
+    glow(g2, from = g2.canvas) {
       const b = 0.5, c = 0.5 / (0.5 - KNEE * b);
       const k = this.bright.getContext("2d");
       k.imageSmoothingEnabled = true;
       k.imageSmoothingQuality = "medium";
       k.filter = `brightness(${b}) contrast(${c.toFixed(3)})`;
-      k.drawImage(g2.canvas, 0, 0, VIEW_W, VIEW_H, 0, 0, this.bright.width, this.bright.height);
+      k.drawImage(from, 0, 0, VIEW_W, VIEW_H, 0, 0, this.bright.width, this.bright.height);
       k.filter = "none";
       const s = this.wide.getContext("2d");
       s.clearRect(0, 0, this.wide.width, this.wide.height);
@@ -5467,6 +7661,79 @@
       g2.restore();
     }
   };
+
+  // src/render/apart.ts
+  var LIGHT = /* @__PURE__ */ new Set(["lighter", "screen"]);
+  var DRAWS = /* @__PURE__ */ new Set(["fill", "stroke", "fillRect", "strokeRect", "clearRect", "drawImage", "fillText", "strokeText", "putImageData"]);
+  var SHAPES = /* @__PURE__ */ new Set(["fill", "stroke", "fillRect", "strokeRect", "drawImage", "fillText", "strokeText"]);
+  var BOTH = /* @__PURE__ */ new Set([
+    "save",
+    "restore",
+    "translate",
+    "scale",
+    "rotate",
+    "transform",
+    "setTransform",
+    "resetTransform",
+    "beginPath",
+    "closePath",
+    "moveTo",
+    "lineTo",
+    "arc",
+    "arcTo",
+    "ellipse",
+    "rect",
+    "roundRect",
+    "quadraticCurveTo",
+    "bezierCurveTo",
+    "clip",
+    "setLineDash"
+  ]);
+  function lightApart(matter, light) {
+    let lit = false, any = false;
+    const saved = [];
+    const both = [matter, light];
+    const made = /* @__PURE__ */ new Map();
+    const way = (key, value) => {
+      const [m, l] = both, cuts = SHAPES.has(key);
+      if (DRAWS.has(key)) return (...args) => {
+        if (lit) {
+          any = true;
+          return l[key](...args);
+        }
+        if (any && cuts) {
+          const op = light.globalCompositeOperation;
+          light.globalCompositeOperation = "destination-out";
+          l[key](...args);
+          light.globalCompositeOperation = op;
+        }
+        return m[key](...args);
+      };
+      if (BOTH.has(key)) return (...args) => {
+        if (key === "save") saved.push(lit);
+        if (key === "restore") lit = saved.pop() ?? false;
+        let out;
+        for (const side of both) out = side[key](...args);
+        return out;
+      };
+      return (...args) => value.apply(matter, args);
+    };
+    return new Proxy(matter, {
+      get(_, key) {
+        const value = matter[key];
+        if (typeof value !== "function") return value;
+        let fn = made.get(key);
+        if (!fn) made.set(key, fn = way(key, value));
+        return fn;
+      },
+      set(_, key, value) {
+        if (key === "globalCompositeOperation") lit = LIGHT.has(value);
+        matter[key] = value;
+        light[key] = value;
+        return true;
+      }
+    });
+  }
 
   // src/render/lens.ts
   var LENS_CAP = 260;
@@ -5529,874 +7796,6 @@
     }
   };
 
-  // src/render/shading.ts
-  var SHADOW_DARK = 0.85;
-  var ON_THE_LAMP = 10;
-  var LAMP_LOW = 28;
-  var LEAN_MOST = 1.6;
-  var RISE = 0.25;
-  function reach(l, x, y) {
-    const d = Math.hypot(x - l.x, y - l.y) / l.radius;
-    return d >= 1 ? 0 : l.strength * (1 - d) * (1 - d);
-  }
-  function ambientOf(darkness) {
-    const base = Math.max(0, Math.min(1, 1 - darkness));
-    return [Math.round(255 * base * 0.6), Math.round(255 * base * 0.64), Math.round(255 * Math.min(1, base * 1.15))];
-  }
-  function moonlit(darkness) {
-    const base = Math.max(0, Math.min(1, 1 - darkness * 0.15));
-    return [Math.round(255 * base * 0.98), Math.round(255 * base * 0.88), Math.round(255 * base * 0.98)];
-  }
-  function lightAt(lights, ambient, x, y) {
-    const out = [ambient[0], ambient[1], ambient[2]];
-    for (const l of lights) {
-      const k = reach(l, x, y);
-      if (k <= 0) continue;
-      out[0] += l.color[0] * k;
-      out[1] += l.color[1] * k;
-      out[2] += l.color[2] * k;
-    }
-    return [Math.min(255, Math.round(out[0])), Math.min(255, Math.round(out[1])), Math.min(255, Math.round(out[2]))];
-  }
-  function keyLight(lights, x, y) {
-    let best = null, most = 0;
-    for (const l of lights) {
-      const k = reach(l, x, y);
-      if (k > most) {
-        most = k;
-        best = l;
-      }
-    }
-    return best;
-  }
-  function shadowOf(l, x, y) {
-    if (Math.hypot(x - l.x, y - l.y) < ON_THE_LAMP) return null;
-    const k = reach(l, x, y);
-    if (k <= 0) return null;
-    return { alpha: Math.min(SHADOW_DARK, 0.25 + k) };
-  }
-  function leanOf(l, x, feet) {
-    const high = Math.max(LAMP_LOW, feet - l.y), lean = Math.max(-LEAN_MOST, Math.min(LEAN_MOST, (x - l.x) / high));
-    return { lean, rise: 1 + RISE * Math.min(1, Math.abs(lean)) };
-  }
-  function flame(t, seed) {
-    return 0.5 * Math.sin(t * 9.1 + seed) + 0.3 * Math.sin(t * 15.7 + seed * 1.7) + 0.2 * Math.sin(t * 23.3 + seed * 2.3);
-  }
-  var FLASH_FLOOR = 70;
-  var FLASH_REACH = 260;
-  function flashSource(openings, x, y) {
-    let best = null;
-    for (const o of openings) {
-      if (Math.abs(o.y - y) > FLASH_FLOOR || Math.abs(o.x - x) > FLASH_REACH) continue;
-      if (!best || Math.abs(o.x - x) < Math.abs(best.x - x)) best = o;
-    }
-    return best;
-  }
-  function rimOffset(l, x, y) {
-    const dx = l.x - x, dy = l.y - y, d = Math.hypot(dx, dy) || 1;
-    const step = (v) => Math.abs(v / d) < 0.38 ? 0 : v > 0 ? 1 : -1;
-    return [step(dx), step(dy)];
-  }
-
-  // src/render/scene.ts
-  var isSlab = (g2, c, r) => g2.solidAt(c, r) && !g2.solidAt(c, r - 1) && !g2.solidAt(c, r + 1);
-  var hash3 = (a, b) => {
-    const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
-    return s - Math.floor(s);
-  };
-  function slabEnds(grid) {
-    const out = [];
-    for (let r = 0; r < grid.rows; r++) {
-      for (let c = 0; c < grid.cols; c++) {
-        if (!isSlab(grid, c, r)) continue;
-        for (const [side, n] of [["left", c - 1], ["right", c + 1]]) {
-          if (isSlab(grid, n, r) || grid.ladderAt(n, r)) continue;
-          out.push({ col: c, row: r, side, against: grid.solidAt(n, r) ? "wall" : "air" });
-        }
-      }
-    }
-    return out;
-  }
-  function outdoors(objects) {
-    return objects.filter((o) => o.kind === "outdoors").map((o) => ({ x: o.x, y: o.y, w: Number(o.props.width ?? 0), h: Number(o.props.height ?? 0) }));
-  }
-  function outside(rects, x, y) {
-    return rects.some((r) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h);
-  }
-  function groundLine(grid) {
-    for (let r = grid.rows - 1; r >= 0; r--) {
-      for (let c = 0; c < grid.cols; c++) if (grid.solidAt(c, r) && !grid.solidAt(c, r - 1) && grid.solidAt(c, r + 1) && r + 1 < grid.rows) return r * TILE;
-    }
-    return grid.rows * TILE;
-  }
-  function rainLine(grid, water) {
-    const out = [];
-    for (let c = 0; c < grid.cols; c++) {
-      if (grid.solidAt(c, 0)) {
-        out.push(null);
-        continue;
-      }
-      let r = 0;
-      while (r < grid.rows && !grid.solidAt(c, r)) r++;
-      const stone = r * TILE;
-      out.push(water > 0 && water < stone ? water : stone);
-    }
-    return out;
-  }
-  var FLOORS = [[64, 167], [128, 167], [0, 168]];
-  var floorPiece = (c) => {
-    const [sx, sy] = FLOORS[Math.floor(c / 3) % 3];
-    return [sx + c % 3 * TILE, sy];
-  };
-  var FILL = "#1b0f2b";
-  var CORNER_DARK = 0.42;
-  var CORNER_UP = 18;
-  var CORNER_DOWN = 30;
-  function paintRuinWall(b, o, tiles) {
-    const w = Number(o.props.width ?? 160), h = Number(o.props.height ?? 160), x0 = o.x, top = o.y - h;
-    const c = document.createElement("canvas");
-    c.width = w;
-    c.height = h;
-    const k = c.getContext("2d");
-    for (let y = 0; y < h; y += TILE) for (let x = 0; x < w; x += TILE) k.drawImage(tiles, 320 + Math.floor(hash3(x, y) * 5) % 5 * TILE, 104, TILE, TILE, x, y, TILE, TILE);
-    const shade = k.createLinearGradient(0, 0, 0, h);
-    shade.addColorStop(0, "rgba(10,6,24,0.15)");
-    shade.addColorStop(1, "rgba(10,6,24,0.55)");
-    k.fillStyle = shade;
-    k.fillRect(0, 0, w, h);
-    k.globalCompositeOperation = "destination-out";
-    k.fillStyle = "#000";
-    for (let x = 0; x < w; x += 4) {
-      const bite = Math.floor(hash3(Math.floor((x0 + x) / 4), 7) * 26 + hash3(Math.floor((x0 + x) / 24), 8) * 70 * (0.4 + 0.6 * Math.abs(Math.sin(x / w * Math.PI * 1.6))));
-      k.fillRect(x, 0, 4, bite);
-    }
-    for (let y = 0; y < h; y += 4) {
-      const edge = Math.floor(hash3(Math.floor((top + y) / 4), x0) * 10 * (1 - y / h) + 2);
-      k.fillRect(0, y, edge, 4);
-      k.fillRect(w - edge, y, edge, 4);
-    }
-    k.globalCompositeOperation = "source-over";
-    b.drawImage(c, x0, top);
-    if (Number(o.props.door ?? 0)) {
-      const dw = 40, dh = 64, dx = x0 + w / 2 - dw / 2, dy = o.y - dh;
-      b.fillStyle = "#4a416e";
-      b.fillRect(dx - 4, dy - 4, dw + 8, dh + 4);
-      const glow = b.createLinearGradient(0, dy, 0, o.y);
-      glow.addColorStop(0, "#1a0a10");
-      glow.addColorStop(1, "#a8401c");
-      b.fillStyle = glow;
-      b.fillRect(dx, dy + 10, dw, dh - 10);
-      for (let y = 0; y < 10; y++) {
-        const half = Math.sqrt(Math.max(0, 100 - (10 - y) * (10 - y))) * 2;
-        b.fillRect(dx + dw / 2 - half, dy + y, half * 2, 1);
-      }
-    }
-    const windows = Number(o.props.windows ?? 0);
-    for (let i = 0; i < windows; i++) paintArch(b, { kind: "arch", x: x0 + w * (i + 1) / (windows + 1), y: o.y - 110, props: { width: 44, height: 90 } });
-  }
-  function paintColumn(b, o, tiles) {
-    const h = Math.max(2, Number(o.props.height ?? 3)), x = o.x, g2 = o.y, top = g2 - h * TILE;
-    b.drawImage(tiles, 224, 48, 32, 16, x, top, 32, 16);
-    for (let i = 1; i < h - 1; i++) {
-      const ivy = h > 3 && i % 3 === 2;
-      b.drawImage(tiles, ivy ? 256 : 224, 64 + (i - 1) % 2 * TILE, 32, 16, x, top + i * TILE, 32, 16);
-    }
-    b.drawImage(tiles, 224, 96, 32, 16, x, g2 - TILE, 32, 16);
-    b.drawImage(tiles, 224, 112, 32, 32, x, g2, 32, 32);
-  }
-  function paintLedge(b, o, tiles, groundUnder) {
-    const w = Number(o.props.width ?? 64), x0 = o.x, top = o.y, under = top + 2 * TILE;
-    const feet = [];
-    for (let x = x0 + 8; x < x0 + w - 32; x += 160) feet.push(x);
-    feet.push(x0 + w - 40);
-    for (const x of feet) {
-      const ground = groundUnder(x + 16, under);
-      b.drawImage(tiles, 224, 48, 32, 16, x, under, 32, 16);
-      for (let y = under + TILE; y < ground - TILE; y += TILE) b.drawImage(tiles, 224, 64 + (y - under) / TILE % 2 * TILE, 32, 16, x, y, 32, Math.min(16, ground - TILE - y));
-      b.drawImage(tiles, 224, 96, 32, 16, x, ground - TILE, 32, 16);
-    }
-    for (let x = x0; x < x0 + w; x += TILE) {
-      const piece = 64 + Math.floor(hash3(x, 5) * 4) % 4 * TILE;
-      b.drawImage(tiles, piece, 48, TILE, 32, x, top - TILE, TILE, 32);
-      b.drawImage(tiles, piece, 80, TILE, 16, x, top + TILE, TILE, 16);
-    }
-    b.fillStyle = "#1c0f16";
-    b.fillRect(x0, under, w, 2);
-    for (let x = x0 + 2; x < x0 + w - 2; x += 3) {
-      const len = Math.floor(hash3(x, 9) * 7);
-      if (len < 2) continue;
-      b.fillStyle = hash3(x, 10) > 0.8 ? "#d8cbb0" : "#3a2418";
-      b.fillRect(x, under + 2, 1, len);
-    }
-  }
-  function paintRailing(b, o) {
-    const w = Number(o.props.width ?? 96), h = Number(o.props.height ?? 40), top = o.y - h;
-    for (let x = o.x; x < o.x + w; x += 7) {
-      b.fillStyle = "#16121f";
-      b.fillRect(x, top + 3, 2, h - 3);
-      b.fillStyle = "#3a3150";
-      b.fillRect(x, top + 3, 1, h - 3);
-      b.fillStyle = "#16121f";
-      b.fillRect(x - 1, top + 2, 4, 1);
-      b.fillRect(x, top, 2, 2);
-    }
-    for (const y of [top + 8, o.y - 8]) {
-      b.fillStyle = "#16121f";
-      b.fillRect(o.x - 2, y, w + 2, 2);
-      b.fillStyle = "#3a3150";
-      b.fillRect(o.x - 2, y, w + 2, 1);
-    }
-  }
-  function paintBreach(b, o) {
-    const w = Number(o.props.width ?? 160), h = Number(o.props.height ?? 96);
-    const half = (y, grow) => {
-      const k = y / h, ragged = (hash3(Math.floor(y / 3), o.x) - 0.5) * 14 + (hash3(Math.floor(y / 7), o.x + 1) - 0.5) * 10;
-      return Math.max(0, w / 2 * (1 - k * k) + ragged * (1 - k * 0.5) + grow);
-    };
-    const rows = (grow, color) => {
-      b.fillStyle = color;
-      for (let y = 0; y < h + grow; y++) {
-        const x = half(y, grow);
-        if (x > 0) b.fillRect(Math.round(o.x - x), o.y + y, Math.round(x * 2), 1);
-      }
-    };
-    rows(7, "#1c1930");
-    rows(5, "#5a5080");
-    rows(3, "#3a3358");
-    rows(1, "#16132a");
-    b.save();
-    b.globalCompositeOperation = "destination-out";
-    rows(0, "#000");
-    b.restore();
-    for (let i = 0; i < 9; i++) {
-      const y = Math.floor(hash3(i, o.x + 3) * h * 0.8), side = i % 2 ? 1 : -1, x = o.x + side * (half(y, 2) + 1);
-      b.fillStyle = "#4a416e";
-      b.fillRect(Math.round(x - (side > 0 ? 0 : 5)), y, 5, 3);
-      b.fillStyle = "#221f36";
-      b.fillRect(Math.round(x - (side > 0 ? 0 : 5)), y + 3, 5, 1);
-    }
-  }
-  function paintChainLantern(b, o) {
-    const r = (x2, y2, w, h, color) => {
-      b.fillStyle = color;
-      b.fillRect(x2, y2, w, h);
-    };
-    const x = o.x - 1, top = o.y, len = Number(o.props.length ?? 32);
-    for (let y2 = 0; y2 < len; y2 += 4) r(x, top + y2, 2, 3, y2 % 8 ? "#4a4668" : "#2e2a44");
-    const y = top + len;
-    r(x - 3, y, 8, 2, "#2e2a44");
-    r(x - 2, y + 2, 6, 8, "#1c1828");
-    r(x - 1, y + 3, 4, 6, "#ff9a3a");
-    r(x, y + 4, 2, 3, "#ffe27a");
-    r(x - 3, y + 10, 8, 2, "#2e2a44");
-  }
-  function paintArch(b, o) {
-    const w = Number(o.props.width ?? 80), h = Number(o.props.height ?? 88), rad = w / 2, top = o.y - h;
-    const rows = (grow, color) => {
-      b.fillStyle = color;
-      for (let y = top - grow; y < o.y; y++) {
-        const up = top + rad - y, half = up <= 0 ? rad + grow : Math.sqrt(Math.max(0, (rad + grow) * (rad + grow) - up * up));
-        b.fillRect(Math.round(o.x - half), y, Math.round(half * 2), 1);
-      }
-    };
-    rows(6, "#221f36");
-    rows(5, "#7468a0");
-    rows(3, "#4a416e");
-    rows(1, "#1a1730");
-    b.save();
-    b.globalCompositeOperation = "destination-out";
-    rows(0, "#000");
-    b.restore();
-    b.fillStyle = "#7468a0";
-    b.fillRect(o.x - rad - 8, o.y - 3, w + 16, 3);
-    b.fillStyle = "#2c2646";
-    b.fillRect(o.x - rad - 8, o.y, w + 16, 2);
-  }
-  function paintBackdrop(level, assets) {
-    const { grid } = level, W = level.width, H = level.height;
-    const canvas2 = document.createElement("canvas");
-    canvas2.width = W;
-    canvas2.height = H;
-    const b = canvas2.getContext("2d");
-    b.imageSmoothingEnabled = false;
-    const tiles = assets.image("tiles"), cut = assets.image("tilesCut");
-    const r = (x, y, w, h, color) => {
-      b.fillStyle = color;
-      b.fillRect(x, y, w, h);
-    };
-    r(0, 0, W, H, "rgb(39,38,56)");
-    b.globalAlpha = 0.7;
-    for (let y = 0; y < H; y += 48) for (let x = 0; x < W; x += TILE) {
-      if (hash3(x, y) > 0.5) {
-        b.save();
-        b.translate(x + TILE, 0);
-        b.scale(-1, 1);
-        b.drawImage(tiles, 160, 16, 16, 48, 0, y, 16, 48);
-        b.restore();
-      } else b.drawImage(tiles, 160, 16, 16, 48, x, y, 16, 48);
-    }
-    b.globalAlpha = 1;
-    for (let y = 0; y < H; y += 4) r(0, y, W, 4, `rgba(8,6,22,${(0.3 * (1 - y / H)).toFixed(3)})`);
-    for (let i = 0, n = Math.ceil(W * H / 3e4); i < n; i++) {
-      const x = hash3(i, 11) * W, y = hash3(i, 12) * H, rad = 60 + hash3(i, 13) * 90;
-      const stain = b.createRadialGradient(x, y, 0, x, y, rad);
-      stain.addColorStop(0, "rgba(6,5,18,0.34)");
-      stain.addColorStop(1, "rgba(6,5,18,0)");
-      b.fillStyle = stain;
-      b.fillRect(x - rad, y - rad, rad * 2, rad * 2);
-    }
-    for (let row = 0; row < grid.rows; row++) for (let c = 0; c < grid.cols; c++) {
-      if (!grid.solidAt(c, row) || isSlab(grid, c, row)) continue;
-      for (const dir of [1, -1]) {
-        if (grid.solidAt(c + dir, row)) continue;
-        for (let i = 0; i < 44; i++) r(dir > 0 ? (c + 1) * TILE + i : c * TILE - 1 - i, row * TILE, 1, TILE, `rgba(6,5,16,${(0.34 * (1 - i / 44)).toFixed(3)})`);
-      }
-    }
-    const open = outdoors(level.objects);
-    const earth = open.length ? assets.image("cemetery/tiles") : null;
-    const terrain = earth ? terrainOf(level.objects, W) : null;
-    const groundUnder = (x, from) => {
-      let row = Math.ceil(from / TILE);
-      while (row < grid.rows && !grid.solidAt(Math.floor(x / TILE), row)) row++;
-      const hill = terrain?.[Math.floor(x)];
-      return hill !== void 0 && !Number.isNaN(hill) && hill < row * TILE && hill >= from ? Math.round(hill) : row * TILE;
-    };
-    b.save();
-    b.globalCompositeOperation = "destination-out";
-    b.fillStyle = "#000";
-    for (const o of open) b.fillRect(o.x, o.y, o.w, o.h);
-    b.restore();
-    const decor = (plane) => {
-      for (const o of level.objects) {
-        const kind = KINDS[o.kind];
-        if (!kind || kind.role !== "decor" || kind.plane !== plane) continue;
-        if ("image" in kind) {
-          const [sx, sy, sw, sh] = kind.src;
-          b.drawImage(assets.image(kind.image), sx, sy, sw, sh, o.x - kind.anchor[0], o.y - kind.anchor[1], sw, sh);
-        } else if ("painter" in kind) ({ arch: paintArch, breach: paintBreach, "chain-lantern": paintChainLantern, outdoors: () => {
-        }, masonry: () => {
-        }, flock: () => {
-        }, "ruin-wall": (k, p) => paintRuinWall(k, p, earth ?? tiles), railing: paintRailing, column: (k, p) => paintColumn(k, p, earth ?? tiles), ledge: (k, p) => paintLedge(k, p, earth ?? tiles, groundUnder) })[kind.painter](b, o);
-      }
-    };
-    decor("wall");
-    const rect = (o) => ({ x: o.x, y: o.y, w: Number(o.props.width ?? 0), h: Number(o.props.height ?? 0) });
-    const stone = level.objects.filter((o) => o.kind === "masonry").map(rect), rocks = level.objects.filter((o) => o.kind === "rock").map(rect);
-    const out = (c, row) => outside(open, c * TILE + TILE / 2, row * TILE + TILE / 2) && !outside(stone, c * TILE + TILE / 2, row * TILE + TILE / 2);
-    const rocky = (c, row) => outside(rocks, c * TILE + TILE / 2, row * TILE + TILE / 2);
-    const columns = level.objects.filter((o) => o.kind === "column").map((o) => ({ x: o.x, y: o.y - Math.max(2, Number(o.props.height ?? 3)) * TILE, w: 32, h: Math.max(2, Number(o.props.height ?? 3)) * TILE }));
-    const pits = level.objects.filter((o) => o.kind === "spikes").map((o) => ({ x: o.x, y: o.y, w: Number(o.props.width ?? 32), h: 2 * TILE }));
-    const ledges = level.objects.filter((o) => o.kind === "ledge").map((o) => ({ x: o.x, y: o.y, w: Number(o.props.width ?? 64), h: 2 * TILE }));
-    const kept = (c, row) => [columns, pits, ledges].some((set) => outside(set, c * TILE + TILE / 2, row * TILE + TILE / 2));
-    for (let row = 0; row < grid.rows; row++) for (let c = 0; c < grid.cols; c++) {
-      if (!earth || !grid.solidAt(c, row) || !out(c, row) || kept(c, row)) continue;
-      const x = c * TILE, y = row * TILE, open2 = !grid.solidAt(c, row - 1);
-      if (rocky(c, row)) {
-        const piece = 320 + c % 5 * TILE;
-        if (open2) b.drawImage(earth, piece, 64, TILE, 48, x, y - TILE, TILE, 48);
-        else if (!grid.solidAt(c, row - 2)) {
-        } else b.drawImage(earth, piece, grid.solidAt(c, row - 3) ? 120 : 104, TILE, 16, x, y, TILE, 16);
-      } else {
-        const piece = 64 + Math.floor(hash3(c, 3) * 4) % 4 * TILE;
-        if (open2) b.drawImage(earth, piece, 48, TILE, 32, x, y - TILE, TILE, 32);
-        else if (!grid.solidAt(c, row - 2)) b.drawImage(earth, piece, 80, TILE, 16, x, y, TILE, 16);
-        else r(x, y, TILE, TILE, "#000022");
-      }
-    }
-    if (earth) for (const p of pits) for (let x = p.x; x < p.x + p.w; x += TILE) {
-      const piece = 128 + Math.floor(x / TILE) % 2 * TILE;
-      b.drawImage(earth, piece, 64, TILE, 32, x, p.y, TILE, 32);
-    }
-    const hills = terrain;
-    if (hills && earth) for (let x = 0; x < W; x++) {
-      if (Number.isNaN(hills[x])) continue;
-      const y = Math.round(hills[x]);
-      let row = Math.floor(y / TILE) + 1;
-      while (row < grid.rows && !grid.solidAt(Math.floor(x / TILE), row)) row++;
-      const under = row * TILE + TILE;
-      if (under > y + 32) r(x, y + 32, 1, under - y - 32, "#000022");
-      b.drawImage(earth, 64 + x % 64, 48, 1, 48, x, y - TILE, 1, 48);
-    }
-    b.save();
-    b.globalCompositeOperation = "source-atop";
-    const shade = (x, y0, y1, dark0, dark1) => {
-      const fade = b.createLinearGradient(0, y0, 0, y1);
-      fade.addColorStop(0, `rgba(6,5,16,${dark0})`);
-      fade.addColorStop(1, `rgba(6,5,16,${dark1})`);
-      b.fillStyle = fade;
-      b.fillRect(x, Math.min(y0, y1), TILE, Math.abs(y1 - y0));
-    };
-    for (let row = 0; row < grid.rows; row++) for (let c = 0; c < grid.cols; c++) {
-      if (!grid.solidAt(c, row) || earth && out(c, row)) continue;
-      if (!grid.solidAt(c, row - 1)) shade(c * TILE, row * TILE - CORNER_UP, row * TILE, 0, CORNER_DARK);
-      if (isSlab(grid, c, row)) shade(c * TILE, row * TILE + 12, row * TILE + 12 + CORNER_DOWN, CORNER_DARK, 0);
-    }
-    b.restore();
-    for (let row = 0; row < grid.rows; row++) for (let c = 0; c < grid.cols; c++) {
-      if (!grid.solidAt(c, row) || isSlab(grid, c, row) || earth && out(c, row)) continue;
-      const x = c * TILE, y = row * TILE;
-      const faced = c > 0 && !grid.solidAt(c - 1, row) || c < grid.cols - 1 && !grid.solidAt(c + 1, row);
-      if (faced) b.drawImage(tiles, 288 + c % 2 * TILE, 96 + row % 2 * TILE, TILE, TILE, x, y, TILE, TILE);
-      else r(x, y, TILE, TILE, FILL);
-    }
-    for (let row = 0; row < grid.rows; row++) for (let c = 0; c < grid.cols; c++) {
-      if (!grid.solidAt(c, row) || grid.solidAt(c, row - 1) || isSlab(grid, c, row) || earth && out(c, row)) continue;
-      const [sx, sy] = floorPiece(c);
-      b.drawImage(tiles, sx, sy, TILE, 40, c * TILE, row * TILE - 1, TILE, 40);
-    }
-    for (let row = 0; row < grid.rows; row++) for (let c = 0; c < grid.cols; c++) {
-      if (!isSlab(grid, c, row) || earth && out(c, row)) continue;
-      const [sx, sy] = floorPiece(c), x = c * TILE, y = row * TILE;
-      b.drawImage(tiles, sx, sy, TILE, 12, x, y - 1, TILE, 12);
-      b.drawImage(cut, sx, sy + 12, TILE, 28, x, y + 11, TILE, 28);
-    }
-    for (const end of slabEnds(grid)) {
-      const x = end.col * TILE, y = end.row * TILE, left = end.side === "left";
-      if (end.against === "air") r(left ? x : x + TILE - 1, y + 1, 1, 11, "rgba(20,10,30,0.6)");
-      else {
-        const at = left ? x : x + TILE;
-        for (let k = 0; k < 14; k++) {
-          const w = 14 - k;
-          r(left ? at : at - w, y + 33 + k, w, 1, k < 2 ? "#8a7aa8" : "#4a3a66");
-          r(left ? at + w - 1 : at - w, y + 33 + k, 1, 1, "#2c2040");
-        }
-      }
-    }
-    decor("back");
-    for (let row = 0; row < grid.rows; row++) for (let c = 0; c < grid.cols; c++) {
-      if (!grid.ladderAt(c, row)) continue;
-      const x = c * TILE, y = row * TILE, leftRail = !grid.ladderAt(c - 1, row);
-      const rx = leftRail ? x + 2 : x + TILE - 5, sx = leftRail ? x + 5 : x;
-      r(rx + 4, y + 2, 3, TILE, "rgba(5,4,12,0.3)");
-      r(rx, y, 3, TILE, "#5a3524");
-      r(rx, y, 1, TILE, "#8a5636");
-      r(rx + 2, y, 1, TILE, "#3a2018");
-      for (const ry of [3, 11]) {
-        r(sx, y + ry, TILE - 5, 2, "#a26a3a");
-        r(sx, y + ry + 2, TILE - 5, 1, "rgba(0,0,0,0.35)");
-      }
-    }
-    return canvas2;
-  }
-
-  // src/render/lighting.ts
-  var SOAK = 40;
-  var FAN = 64;
-  var NUDGE = 5e-4;
-  function occluders(grid) {
-    const out = [];
-    for (let r = 0; r <= grid.rows; r++) {
-      for (let c = 0, start = -1; c <= grid.cols; c++) {
-        const edge = c < grid.cols && grid.solidAt(c, r - 1) !== grid.solidAt(c, r);
-        if (edge && start < 0) start = c;
-        if (!edge && start >= 0) {
-          out.push({ x0: start * TILE, y0: r * TILE, x1: c * TILE, y1: r * TILE });
-          start = -1;
-        }
-      }
-    }
-    for (let c = 0; c <= grid.cols; c++) {
-      for (let r = 0, start = -1; r <= grid.rows; r++) {
-        const edge = r < grid.rows && grid.solidAt(c - 1, r) !== grid.solidAt(c, r);
-        if (edge && start < 0) start = r;
-        if (!edge && start >= 0) {
-          out.push({ x0: c * TILE, y0: start * TILE, x1: c * TILE, y1: r * TILE });
-          start = -1;
-        }
-      }
-    }
-    return out;
-  }
-  function rayHit(ox, oy, dx, dy, s) {
-    if (s.y0 === s.y1) {
-      if (Math.abs(dy) < 1e-9) return Infinity;
-      const t2 = (s.y0 - oy) / dy;
-      if (t2 <= 1e-6) return Infinity;
-      const x = ox + dx * t2;
-      return x >= s.x0 - 1e-6 && x <= s.x1 + 1e-6 ? t2 : Infinity;
-    }
-    if (Math.abs(dx) < 1e-9) return Infinity;
-    const t = (s.x0 - ox) / dx;
-    if (t <= 1e-6) return Infinity;
-    const y = oy + dy * t;
-    return y >= s.y0 - 1e-6 && y <= s.y1 + 1e-6 ? t : Infinity;
-  }
-  function visibilityPolygon(segments, x, y, radius) {
-    const near = segments.filter((s) => s.x1 >= x - radius && s.x0 <= x + radius && s.y1 >= y - radius && s.y0 <= y + radius);
-    const angles = [];
-    for (let i = 0; i < FAN; i++) angles.push(i / FAN * Math.PI * 2 - Math.PI);
-    for (const s of near) {
-      for (const [px, py] of [[s.x0, s.y0], [s.x1, s.y1]]) {
-        const a = Math.atan2(py - y, px - x);
-        angles.push(a - NUDGE, a, a + NUDGE);
-      }
-    }
-    angles.sort((a, b) => a - b);
-    const poly = [];
-    for (const a of angles) {
-      const dx = Math.cos(a), dy = Math.sin(a);
-      let t = Infinity;
-      for (const s of near) {
-        const h = rayHit(x, y, dx, dy, s);
-        if (h < t) t = h;
-      }
-      const d = Math.min(radius, t + SOAK);
-      poly.push(x + dx * d, y + dy * d);
-    }
-    return poly;
-  }
-  function inPolygon(poly, px, py) {
-    let inside = false;
-    for (let i = 0, j = poly.length - 2; i < poly.length; j = i, i += 2) {
-      const xi = poly[i], yi = poly[i + 1], xj = poly[j], yj = poly[j + 1];
-      if (yi > py !== yj > py && px < (xj - xi) * (py - yi) / (yj - yi) + xi) inside = !inside;
-    }
-    return inside;
-  }
-  function levelLights(level) {
-    const out = [];
-    for (const o of level.objects) {
-      const kind = KINDS[o.kind];
-      if (!kind || kind.role !== "decor") continue;
-      const hang = "painter" in kind ? Number(o.props.length ?? 0) : 0;
-      for (const l of kind.lights) out.push({ x: o.x + l.dx, y: o.y + l.dy + hang, radius: l.radius, strength: l.strength, flicker: l.flicker, color: l.color, cool: l.cool });
-    }
-    return out;
-  }
-  function shafts(level) {
-    const out = [];
-    for (const o of level.objects) {
-      const kind = KINDS[o.kind];
-      if (kind && kind.role === "decor" && "image" in kind && kind.shaft) out.push({ x: o.x - kind.anchor[0], y: o.y - kind.anchor[1] });
-    }
-    return out;
-  }
-  function shaftReach(segments, wx, wy) {
-    return visibilityPolygon(segments, wx + 80, wy + 63, 300);
-  }
-  function clipTo(k, poly) {
-    k.beginPath();
-    for (let i = 0; i < poly.length; i += 2) {
-      if (i) k.lineTo(poly[i], poly[i + 1]);
-      else k.moveTo(poly[i], poly[i + 1]);
-    }
-    k.closePath();
-    k.clip();
-  }
-  function shaftPath(k, wx, wy) {
-    k.beginPath();
-    k.moveTo(wx + 54, wy + 62);
-    k.lineTo(wx + 106, wy + 62);
-    k.lineTo(wx + 236, wy + 300);
-    k.lineTo(wx + 136, wy + 300);
-    k.closePath();
-  }
-  var MARGIN2 = 16;
-  var RES = 2;
-  var FALL2 = [0, 0.08, 0.18, 0.3, 0.45, 0.6, 0.75, 0.88, 1];
-  var soft = (px) => detail.level >= FULL ? `blur(${px}px)` : "none";
-  var SOFT = 1.5;
-  var WASH = 0.3;
-  var COOL_WASH = 0.04;
-  var OVER = 0.8;
-  var HAZE = 0.1;
-  var DEEP = 0.8;
-  var FLICK = 0.09;
-  var SWAY2 = 1.6;
-  var SHEEN = 0.5;
-  var SHEEN_WET = 1;
-  function project(k, l, c) {
-    const { lean, rise } = leanOf(l, c.x, c.feet);
-    k.translate(c.x, c.feet);
-    k.transform(1, 0, -lean, rise, 0, 0);
-    k.translate(-c.x, -c.feet);
-  }
-  var LightSheet = class {
-    segments;
-    fixed;
-    beams;
-    /** What each shaft of moonlight reaches, as a polygon, in the order of shafts(). */
-    beamReach;
-    still = /* @__PURE__ */ new Map();
-    // polygons of lamps that do not move (embers, the door)
-    // The maps, all at a RES-th of the size of the picture (and its margin).
-    map = null;
-    // what the lamps of fire add, on black
-    cool = null;
-    // what the cool lamps add (the moon, a flash), on black
-    one = null;
-    // one lamp, while the shadows of the bodies are cut out of it
-    lit = null;
-    // the ambient light and the lamps: what multiplies the picture
-    hot = null;
-    // the lamps of fire, squared: their light close to the flame
-    air = null;
-    // all the lamps, spread wide: the light in the air
-    raw = null;
-    // the picture before the light, multiplied by the hot lamps
-    glint = null;
-    // the light caught by the top edge of the stone
-    shown = [];
-    // the lamps of the last frame, for sample()
-    edges;
-    // the top edge of the stone, where it catches the light
-    wet;
-    ambient = [255, 255, 255];
-    moon = [255, 255, 255];
-    // the ambient light out of doors
-    open;
-    // the places out of doors
-    constructor(level) {
-      this.segments = occluders(level.grid);
-      this.fixed = levelLights(level).map((light) => ({ light, poly: visibilityPolygon(this.segments, light.x, light.y, light.radius * 1.07) }));
-      this.beams = shafts(level);
-      this.open = outdoors(level.objects);
-      this.beamReach = this.beams.map((b) => shaftReach(this.segments, b.x, b.y));
-      this.wet = level.settings.rain || level.settings.water > 0;
-      const grid = level.grid;
-      this.edges = Object.assign(document.createElement("canvas"), { width: level.width, height: level.height });
-      const e = this.edges.getContext("2d");
-      for (let row = 1; row < grid.rows; row++) for (let c = 0; c < grid.cols; c++) {
-        if (!grid.solidAt(c, row) || grid.solidAt(c, row - 1)) continue;
-        e.fillStyle = "#fff";
-        e.fillRect(c * TILE, row * TILE - 1, TILE, 1);
-        e.fillStyle = "rgba(255,255,255,0.4)";
-        e.fillRect(c * TILE, row * TILE, TILE, 1);
-      }
-    }
-    // The light of one lamp, inside what it can see.
-    pour(k, l, poly, radius, strength) {
-      k.save();
-      clipTo(k, poly);
-      const [r, g2, b] = l.color, gr = k.createRadialGradient(l.x, l.y, 0, l.x, l.y, radius);
-      for (const d of FALL2) {
-        const w = (1 - d * d) * (1 - d * d);
-        gr.addColorStop(d, `rgba(${r},${g2},${b},${(strength * w).toFixed(3)})`);
-      }
-      k.fillStyle = gr;
-      k.beginPath();
-      k.arc(l.x, l.y, radius, 0, Math.PI * 2);
-      k.fill();
-      k.restore();
-    }
-    // Adds a lamp to its map. Where a body stands in its light, the shadow of the body is cut out of
-    // it first: the outline of the body, standing on its feet and leaning away from the lamp.
-    add(l, poly, radius, strength, casters, camX, camY) {
-      const map = (l.cool ? this.cool : this.map).getContext("2d");
-      const cast = casters.filter((c) => c.own !== l && shadowOf(l, c.x, c.y));
-      if (!cast.length) {
-        this.pour(map, l, poly, radius, strength);
-        return;
-      }
-      const one = this.one.getContext("2d");
-      const x = Math.floor((l.x - radius - camX + MARGIN2) / RES), y = Math.floor((l.y - radius - camY + MARGIN2) / RES), size = Math.ceil(radius * 2 / RES) + 2;
-      one.setTransform(1, 0, 0, 1, 0, 0);
-      one.globalCompositeOperation = "source-over";
-      one.globalAlpha = 1;
-      one.clearRect(x, y, size, size);
-      one.setTransform(1 / RES, 0, 0, 1 / RES, (MARGIN2 - camX) / RES, (MARGIN2 - camY) / RES);
-      this.pour(one, l, poly, radius, strength);
-      one.globalCompositeOperation = "destination-out";
-      for (const c of cast) {
-        const s = shadowOf(l, c.x, c.y);
-        one.save();
-        project(one, l, c);
-        one.globalAlpha = s.alpha;
-        c.draw(one);
-        one.restore();
-      }
-      map.save();
-      map.setTransform(1, 0, 0, 1, 0, 0);
-      map.drawImage(this.one, x, y, size, size, x, y, size, size);
-      map.restore();
-    }
-    /**
-     * Multiplies what has been drawn by the light. `moving` lamps are worked out afresh; `resting`
-     * ones (which may come and go but never move) are worked out the first time they are seen.
-     * The bodies in `casters` throw their shadow on the wall behind them.
-     */
-    draw(g2, camX, camY, darkness, resting, moving, t, casters) {
-      const W = VIEW_W + MARGIN2 * 2, H = VIEW_H + MARGIN2 * 2, w = W / RES, h = H / RES;
-      const make = () => Object.assign(document.createElement("canvas"), { width: w, height: h });
-      this.map ??= make();
-      this.cool ??= make();
-      this.one ??= make();
-      this.lit ??= make();
-      this.hot ??= make();
-      this.air ??= make();
-      const k = this.map.getContext("2d"), cool = this.cool.getContext("2d");
-      const toMap = (m) => m.setTransform(1 / RES, 0, 0, 1 / RES, (MARGIN2 - camX) / RES, (MARGIN2 - camY) / RES);
-      for (const m of [k, cool]) {
-        m.setTransform(1, 0, 0, 1, 0, 0);
-        m.globalCompositeOperation = "source-over";
-        m.filter = "none";
-        m.fillStyle = "#000";
-        m.fillRect(0, 0, w, h);
-        m.globalCompositeOperation = "lighter";
-        toMap(m);
-      }
-      const seen = (l) => l.x + l.radius > camX - MARGIN2 && l.x - l.radius < camX + VIEW_W + MARGIN2 && l.y + l.radius > camY - MARGIN2 && l.y - l.radius < camY + VIEW_H + MARGIN2;
-      this.shown = [];
-      for (const { light, poly } of this.fixed) {
-        if (!seen(light)) continue;
-        let lamp = light;
-        if (light.flicker) {
-          const seed = light.x * 0.37 + light.y * 0.11, f = light.flicker, sway = SWAY2;
-          lamp = { ...light, x: light.x + f * sway * flame(t * 0.8, seed + 5), y: light.y + f * sway * 0.6 * flame(t * 1.1, seed + 9) };
-          const breath = f * flame(t, seed);
-          this.add(lamp, poly, light.radius * (1 + 0.05 * breath), light.strength * (1 + FLICK * breath), casters, camX, camY);
-        } else this.add(light, poly, light.radius, light.strength, casters, camX, camY);
-        this.shown.push({ light: lamp, poly });
-      }
-      for (const l of resting) {
-        if (!seen(l)) continue;
-        const key = `${l.x},${l.y},${l.radius}`;
-        let poly = this.still.get(key);
-        if (!poly) {
-          poly = visibilityPolygon(this.segments, l.x, l.y, l.radius);
-          this.still.set(key, poly);
-        }
-        this.add(l, poly, l.radius, l.strength, casters, camX, camY);
-        this.shown.push({ light: l, poly });
-      }
-      for (const l of moving) {
-        if (!seen(l)) continue;
-        const poly = visibilityPolygon(this.segments, l.x, l.y, l.radius);
-        this.add(l, poly, l.radius, l.strength, casters, camX, camY);
-        this.shown.push({ light: l, poly });
-      }
-      this.beams.forEach((b, i) => {
-        const fade = cool.createLinearGradient(b.x + 80, b.y + 62, b.x + 186, b.y + 300);
-        fade.addColorStop(0, "rgba(150,172,255,0.42)");
-        fade.addColorStop(1, "rgba(150,172,255,0)");
-        cool.save();
-        clipTo(cool, this.beamReach[i]);
-        cool.fillStyle = fade;
-        shaftPath(cool, b.x, b.y);
-        cool.fill();
-        cool.restore();
-      });
-      const one = this.one.getContext("2d");
-      const soften = (m) => {
-        one.setTransform(1, 0, 0, 1, 0, 0);
-        one.globalCompositeOperation = "source-over";
-        one.globalAlpha = 1;
-        one.clearRect(0, 0, w, h);
-        one.drawImage(m.canvas, 0, 0);
-        m.setTransform(1, 0, 0, 1, 0, 0);
-        m.globalCompositeOperation = "source-over";
-        m.filter = soft(SOFT);
-        m.drawImage(this.one, 0, 0);
-        m.filter = "none";
-      };
-      soften(k);
-      soften(cool);
-      this.ambient = ambientOf(darkness);
-      const q = this.lit.getContext("2d");
-      q.setTransform(1, 0, 0, 1, 0, 0);
-      q.globalCompositeOperation = "source-over";
-      q.globalAlpha = 1;
-      q.fillStyle = `rgb(${this.ambient[0]},${this.ambient[1]},${this.ambient[2]})`;
-      q.fillRect(0, 0, w, h);
-      this.moon = moonlit(darkness);
-      q.fillStyle = `rgb(${this.moon[0]},${this.moon[1]},${this.moon[2]})`;
-      for (const o of this.open) q.fillRect((o.x + MARGIN2 - camX) / RES, (o.y + MARGIN2 - camY) / RES, o.w / RES, o.h / RES);
-      q.globalCompositeOperation = "lighter";
-      q.drawImage(this.map, 0, 0);
-      q.drawImage(this.cool, 0, 0);
-      q.globalCompositeOperation = "source-over";
-      q.filter = soft(SOFT);
-      toMap(q);
-      for (const c of detail.level > BARE ? casters : []) {
-        const lamp = keyLight(this.shown.filter((s2) => s2.light !== c.own && inPolygon(s2.poly, c.x, c.y)).map((s2) => s2.light), c.x, c.y);
-        const s = lamp && shadowOf(lamp, c.x, c.y);
-        if (!lamp || !s) continue;
-        q.save();
-        project(q, lamp, c);
-        q.globalAlpha = s.alpha * DEEP;
-        c.draw(q);
-        q.restore();
-      }
-      q.filter = "none";
-      const hk = this.hot.getContext("2d");
-      hk.globalCompositeOperation = "source-over";
-      hk.drawImage(this.map, 0, 0);
-      hk.globalCompositeOperation = "multiply";
-      hk.drawImage(this.map, 0, 0);
-      one.setTransform(1, 0, 0, 1, 0, 0);
-      one.globalCompositeOperation = "source-over";
-      one.drawImage(this.map, 0, 0);
-      one.globalCompositeOperation = "lighter";
-      one.drawImage(this.cool, 0, 0);
-      const ak = this.air.getContext("2d");
-      ak.clearRect(0, 0, w, h);
-      ak.globalCompositeOperation = "source-over";
-      ak.filter = soft(12 / RES);
-      ak.drawImage(this.one, 0, 0);
-      ak.filter = "none";
-      this.raw ??= Object.assign(document.createElement("canvas"), { width: VIEW_W, height: VIEW_H });
-      const r = this.raw.getContext("2d");
-      r.globalCompositeOperation = "source-over";
-      r.drawImage(g2.canvas, 0, 0);
-      r.globalCompositeOperation = "multiply";
-      r.imageSmoothingEnabled = true;
-      r.drawImage(this.hot, -MARGIN2, -MARGIN2, W, H);
-      g2.save();
-      g2.setTransform(1, 0, 0, 1, 0, 0);
-      g2.imageSmoothingEnabled = true;
-      g2.globalCompositeOperation = "multiply";
-      g2.drawImage(this.lit, -MARGIN2, -MARGIN2, W, H);
-      g2.globalCompositeOperation = "screen";
-      g2.globalAlpha = OVER;
-      g2.drawImage(this.raw, 0, 0);
-      g2.globalAlpha = WASH;
-      g2.drawImage(this.hot, -MARGIN2, -MARGIN2, W, H);
-      g2.globalAlpha = COOL_WASH;
-      g2.drawImage(this.cool, -MARGIN2, -MARGIN2, W, H);
-      g2.restore();
-      const sheen = this.wet ? SHEEN_WET : SHEEN;
-      if (sheen > 0) {
-        this.glint ??= Object.assign(document.createElement("canvas"), { width: VIEW_W, height: VIEW_H });
-        const e = this.glint.getContext("2d");
-        e.globalCompositeOperation = "source-over";
-        e.globalAlpha = 1;
-        e.imageSmoothingEnabled = true;
-        e.clearRect(0, 0, VIEW_W, VIEW_H);
-        e.drawImage(this.hot, -MARGIN2, -MARGIN2, W, H);
-        if (this.wet) {
-          e.globalCompositeOperation = "lighter";
-          e.globalAlpha = 0.6;
-          e.drawImage(this.cool, -MARGIN2, -MARGIN2, W, H);
-          e.globalAlpha = 1;
-        }
-        e.globalCompositeOperation = "destination-in";
-        e.drawImage(this.edges, -camX, -camY);
-        g2.save();
-        g2.setTransform(1, 0, 0, 1, 0, 0);
-        g2.globalCompositeOperation = "screen";
-        g2.globalAlpha = sheen;
-        g2.drawImage(this.glint, 0, 0);
-        g2.restore();
-      }
-    }
-    /** The light that hangs in the air round the lamps, laid over the finished picture. */
-    haze(g2) {
-      if (!this.air) return;
-      g2.save();
-      g2.setTransform(1, 0, 0, 1, 0, 0);
-      g2.imageSmoothingEnabled = true;
-      g2.globalCompositeOperation = "screen";
-      g2.globalAlpha = HAZE;
-      g2.drawImage(this.air, -MARGIN2, -MARGIN2, VIEW_W + MARGIN2 * 2, VIEW_H + MARGIN2 * 2);
-      g2.restore();
-    }
-    /** The light at a point of the level, as of the last frame: its colour, and the lamp that gives most of it (`not` left aside). */
-    sample(x, y, not = null) {
-      const reaching = this.shown.filter((s) => inPolygon(s.poly, x, y)).map((s) => s.light);
-      return { color: lightAt(reaching, outside(this.open, x, y) ? this.moon : this.ambient, x, y), key: keyLight(reaching.filter((l) => l !== not), x, y) };
-    }
-  };
-
   // src/render/sky.ts
   var hash4 = (a, b) => {
     const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
@@ -6454,8 +7853,13 @@
     widened.set(moon, c);
     return c;
   }
-  function paintCemetery(k, camX, ground, t, p, dawn = 0) {
+  function paintCemetery(k, camX, ground, t, p, dawn = 0, part = "all") {
     const PW = 384, PH = 224, top = Math.round(ground + 48 - PH), mid = Math.round((VIEW_W - PW) / 2);
+    if (part === "middle" || part === "near") {
+      const [picture, depth, lift] = part === "middle" ? [p.mountains, 0.07, 56] : [p.graveyard, 0.25, 0];
+      for (let x = -mod(camX * depth, PW); x < VIEW_W; x += PW) k.drawImage(picture, Math.round(x), top - lift);
+      return;
+    }
     k.fillStyle = "#000022";
     k.fillRect(0, 0, VIEW_W, VIEW_H);
     const sky = Math.min(0, top);
@@ -6512,15 +7916,24 @@
         }
       }
     }
+    if (part === "far") return;
     for (const [picture, depth, lift] of [[p.mountains, 0.07, 56], [p.graveyard, 0.25, 0]]) {
       for (let x = -mod(camX * depth, PW); x < VIEW_W; x += PW) k.drawImage(picture, Math.round(x), top - lift);
     }
   }
-  function paintSky(k, camX, rise, t, snow) {
+  function paintSky(k, camX, rise, t, snow, part = "all") {
     const r = (x, y, w, h, color) => {
       k.fillStyle = color;
       k.fillRect(Math.round(x), Math.round(y), w, h);
     };
+    if (part === "middle") {
+      mountains(r, camX, rise);
+      return;
+    }
+    if (part === "near") {
+      town(r, camX, rise, t, snow);
+      return;
+    }
     const sky = k.createLinearGradient(0, 0, 0, VIEW_H);
     sky.addColorStop(0, "#070a20");
     sky.addColorStop(0.5, "#182058");
@@ -6554,17 +7967,24 @@
     for (let i = 0; i < 7; i++) {
       const w = 70 + hash4(i, 60) * 90, x = mod(hash4(i, 61) * (VIEW_W + 300) + t * (3 + hash4(i, 62) * 4) + cx, VIEW_W + 300) - 150, y = 40 + hash4(i, 63) * 150 + cy;
       for (let j = 0; j < 5; j++) {
-        const part = w * (0.35 + hash4(i * 5 + j, 64) * 0.4), px = x + (j - 2) * w * 0.2, py = y + (hash4(i * 5 + j, 65) - 0.5) * 8;
-        r(px - part / 2, py, Math.round(part), 6, "#262e6a");
-        r(px - part / 2 + 3, py - 2, Math.round(part) - 6, 2, "#4a56a0");
+        const part2 = w * (0.35 + hash4(i * 5 + j, 64) * 0.4), px = x + (j - 2) * w * 0.2, py = y + (hash4(i * 5 + j, 65) - 0.5) * 8;
+        r(px - part2 / 2, py, Math.round(part2), 6, "#262e6a");
+        r(px - part2 / 2 + 3, py - 2, Math.round(part2) - 6, 2, "#4a56a0");
       }
     }
+    if (part === "far") return;
+    mountains(r, camX, rise);
+    town(r, camX, rise, t, snow);
+  }
+  function mountains(r, camX, rise) {
     const [hx, hy] = planeShift(DEPTH.mountains, camX, rise);
     for (let x = 0; x < VIEW_W; x += 2) {
       const top = 170 + hy - ridge(x - hx);
       r(x, top, 2, VIEW_H - top + 1, "#181d4c");
       r(x, top, 2, ridge(x - hx) > 18 ? 5 : 2, ridge(x - hx) > 18 ? "#8f9bd8" : "#2b3472");
     }
+  }
+  function town(r, camX, rise, t, snow) {
     const [tx, ty] = planeShift(DEPTH.town, camX, rise);
     const BLOCK = 30, ground = 262 + ty;
     for (let b = Math.floor(-tx / BLOCK) - 1; b * BLOCK + tx < VIEW_W; b++) {
@@ -6850,6 +8270,85 @@
     // blood thrown at the screen
     /** The best run of this level, shown again beside the hero; none, or hidden: null. */
     rival = null;
+    /** A trial: where the picture is drawn in layers (the room lit; the bodies and what flies) for the relief; null, drawn whole. What lies on the glass stays on the canvas drawn on. */
+    /** A film of the relief plays (the level seen as a model): the best run's pale light, which belongs to the room, is not drawn on the glass. */
+    filming = false;
+    layers = null;
+    /** Where the picture closes in on a finishing blow, and how much (1: not at all): the relief comes closer to it in the depth. */
+    get closing() {
+      const z = this.punch;
+      if (!z) return null;
+      const k = z.t < ZOOM_IN ? z.t / ZOOM_IN : z.t < ZOOM_HOLD ? 1 : 1 - (z.t - ZOOM_HOLD) / (ZOOM_OUT - ZOOM_HOLD);
+      return { x: z.x, y: z.y, zoom: 1 + (ZOOM - 1) * k * (2 - k) };
+    }
+    // The layers laid together again (the room, the bats, the bodies): what the water mirrors, what the glow is made from.
+    composeWhole() {
+      const L = this.layers;
+      this.whole ??= Object.assign(document.createElement("canvas"), { width: VIEW_W, height: VIEW_H });
+      const k = this.whole.getContext("2d");
+      k.globalCompositeOperation = "copy";
+      k.drawImage(L.room, 0, 0);
+      k.globalCompositeOperation = "source-over";
+      k.drawImage(L.air, 0, 0);
+      k.drawImage(L.bodies, 0, 0);
+      k.globalCompositeOperation = "lighter";
+      k.drawImage(L.shine, 0, 0);
+      k.globalCompositeOperation = "screen";
+      k.drawImage(L.glow, 0, 0);
+      k.globalCompositeOperation = "source-over";
+      return this.whole;
+    }
+    whole = null;
+    // the layers laid together again: what the water mirrors
+    planesMap = null;
+    /** In layers, the dark under each body's feet, for the relief to lay on the floor: where, from where to where across, how dark. */
+    feetDark = [];
+    /**
+     * Which plane each pixel of the room belongs to (red: 0 the wall, 1 the stone, 2 the decor that stands, 3 a
+     * ladder's rails and rungs), found by painting the room step by step and comparing the steps. Made once.
+     */
+    get planes() {
+      if (this.planesMap) return this.planesMap;
+      const level = this.world.level, W = level.width, H = level.height;
+      const shot = (stop) => paintBackdrop(level, this.assets, stop).getContext("2d").getImageData(0, 0, W, H).data;
+      const steps = [PAINTED.hung, PAINTED.ground, PAINTED.corners, PAINTED.stone, PAINTED.standing].map(shot);
+      steps.push(this.backdrop.getContext("2d").getImageData(0, 0, W, H).data);
+      const rails = ladderMask(level.grid).getContext("2d").getImageData(0, 0, W, H).data;
+      const PLANE = [1, 0, 1, 2, 3];
+      const out = new ImageData(W, H), o = out.data;
+      for (let i = 0; i < W * H * 4; i += 4) {
+        let plane = 0;
+        for (let s = steps.length - 1; s >= 1; s--) {
+          const a = steps[s - 1], b = steps[s];
+          if (a[i] !== b[i] || a[i + 1] !== b[i + 1] || a[i + 2] !== b[i + 2] || a[i + 3] !== b[i + 3]) {
+            plane = PLANE[s - 1];
+            break;
+          }
+        }
+        if (plane === 3 && rails[i] + rails[i + 1] === 0) plane = 4;
+        o[i] = plane;
+        o[i + 3] = 255;
+      }
+      this.planesMap = Object.assign(document.createElement("canvas"), { width: W, height: H });
+      this.planesMap.getContext("2d").putImageData(out, 0, 0);
+      return this.planesMap;
+    }
+    /** The room as it is painted, before any light, and the ambient light of the last frame: for what the relief sees past the screen. */
+    get painted() {
+      return { room: this.backdrop, ambient: this.lights.ambientNow };
+    }
+    /** The windows that throw a shaft of moonlight (their top-left corner). */
+    get windows() {
+      return this.lights.windows;
+    }
+    /** The lamps of the last frame drawn. */
+    get lamps() {
+      return this.lights.lampsNow;
+    }
+    /** Where the room is open on the sky (the level's size, opaque there), or null if it is nowhere. */
+    get skyHoles() {
+      return this.holes;
+    }
     grade = new Grade();
     // the glow of what is bright, the dark at the edges
     stains;
@@ -7075,6 +8574,8 @@
       const w = this.world, level = w.level;
       const jolt = w.shake > 0 ? [Math.round((Math.random() - 0.5) * 6), Math.round((Math.random() - 0.5) * 6)] : w.fall && w.state === "play" ? [Math.round((Math.random() - 0.5) * 3), Math.round((Math.random() - 0.5) * 3)] : [0, 0];
       const cx = this.camera.x - jolt[0], cy = this.camera.y - jolt[1];
+      this.seenFrom = [cx, cy];
+      this.feetDark.length = 0;
       g2.setTransform(1, 0, 0, 1, 0, 0);
       g2.imageSmoothingEnabled = false;
       g2.fillStyle = "#0a0814";
@@ -7086,7 +8587,7 @@
       g2.setTransform(1, 0, 0, 1, 0, 0);
       g2.translate(-cx, -cy);
       this.drawLoops(g2, t, false);
-      this.drawBats(g2, t);
+      if (!this.layers) this.drawBats(g2, t);
       this.drawDoor(g2, t);
       this.drawLoops(g2, t, true);
       for (const o of level.objects) {
@@ -7097,6 +8598,7 @@
         }
       }
       g2.setTransform(1, 0, 0, 1, 0, 0);
+      if (lightMode.gl && lightMode.bumps && !this.lights.normals && !this.scenery) this.lights.normals = normalMap(this.backdrop);
       const moving = this.movingLights(t);
       const casters = this.casters(t);
       this.lights.draw(g2, cx, cy, level.settings.darkness * (1 - 0.6 * this.dawnLight()), this.restingLights(), moving, t, casters);
@@ -7104,8 +8606,19 @@
       if (this.holes && this.skyView) {
         const k = this.skyView.getContext("2d");
         k.globalCompositeOperation = "source-over";
-        if (level.settings.skyline === "cemetery") paintCemetery(k, cx, this.ground - cy, t, { moon: this.assets.image("cemetery/bg-moon"), mountains: this.assets.image("cemetery/bg-mountains"), graveyard: this.assets.image("cemetery/bg-graveyard") }, this.dawnLight());
-        else paintSky(k, cx, level.height - VIEW_H - cy, t, level.settings.snow);
+        const part = this.layers ? "far" : "all";
+        const sky = (into, p) => {
+          if (level.settings.skyline === "cemetery") paintCemetery(into, cx, this.ground - cy, t, { moon: this.assets.image("cemetery/bg-moon"), mountains: this.assets.image("cemetery/bg-mountains"), graveyard: this.assets.image("cemetery/bg-graveyard") }, this.dawnLight(), p);
+          else paintSky(into, cx, level.height - VIEW_H - cy, t, level.settings.snow, p);
+        };
+        sky(k, part);
+        if (this.layers) for (const [into, p] of [[this.layers.skyMiddle, "middle"], [this.layers.skyNear, "near"]]) {
+          const m = into.getContext("2d");
+          m.setTransform(1, 0, 0, 1, 0, 0);
+          m.globalCompositeOperation = "source-over";
+          m.clearRect(0, 0, VIEW_W, VIEW_H);
+          sky(m, p);
+        }
         const storm = this.storm;
         if (storm && storm.flash > 0) {
           k.globalCompositeOperation = "lighter";
@@ -7117,6 +8630,12 @@
           this.drawOmen(k, t, cx);
         }
         if (storm?.bolt) drawBolt(k, storm.bolt, Math.min(1, 0.35 + storm.flash));
+        if (this.layers) {
+          const s = this.layers.sky.getContext("2d");
+          s.globalCompositeOperation = "copy";
+          s.drawImage(this.skyView, 0, 0);
+          s.globalCompositeOperation = "source-over";
+        }
         k.globalCompositeOperation = "destination-in";
         k.drawImage(this.holes, -cx, -cy);
         k.globalCompositeOperation = "destination-out";
@@ -7125,74 +8644,174 @@
         k.setTransform(1, 0, 0, 1, 0, 0);
         g2.drawImage(this.skyView, 0, 0);
       }
-      g2.translate(-cx, -cy);
-      this.drawBells(g2);
-      this.drawEmbers(g2, t);
-      this.drawCandles(g2, t);
-      this.drawBraziers(g2, t);
+      if (this.layers) {
+        this.lift(g2, this.layers.room);
+        const k = this.layers.air.getContext("2d");
+        k.setTransform(1, 0, 0, 1, 0, 0);
+        k.clearRect(0, 0, VIEW_W, VIEW_H);
+        k.translate(-cx, -cy);
+        k.filter = "brightness(0.55)";
+        this.drawBats(k, t);
+        k.filter = "none";
+        k.setTransform(1, 0, 0, 1, 0, 0);
+      }
+      const shine = this.layers ? this.layers.shine.getContext("2d") : null;
+      if (shine) {
+        shine.setTransform(1, 0, 0, 1, 0, 0);
+        shine.globalCompositeOperation = "source-over";
+        shine.clearRect(0, 0, VIEW_W, VIEW_H);
+      }
+      const pen = shine ? lightApart(g2, shine) : g2;
+      pen.translate(-cx, -cy);
+      this.drawBells(pen);
+      this.drawEmbers(pen, t);
+      this.drawCandles(pen, t);
+      this.drawBraziers(pen, t);
       if (!this.scenery) {
         if (w.boss) {
-          this.drawDemon(g2, w.boss, t);
-          this.drawWaves(g2, w.boss, t);
+          this.drawDemon(pen, w.boss, t);
+          this.drawWaves(pen, w.boss, t);
         }
-        for (const f of w.foes) if (f.kind === "skeleton") this.drawSkeleton(g2, f, t);
-        for (const f of w.foes) if (f.kind === "hound") this.drawHound(g2, f, t);
-        for (const f of w.foes) if (f.kind === "ghost") this.drawGhost(g2, f, t);
-        for (const f of w.foes) if (f.kind === "skull") this.drawSkull(g2, f, t);
-        for (const f of w.foes) if (f.kind === "reaper") this.drawReaper(g2, f, t);
-        for (const f of w.foes) if (f.kind === "beast") this.drawBeast(g2, f, t);
-        this.drawScythe(g2, t);
-        for (const f of w.foes) if (f.kind === "crow") this.drawCrow(g2, f, t);
-        this.drawFlocks(g2, t);
-        for (const f of w.foes) if (f.kind === "ghoul") this.drawGhoul(g2, f, t);
-        for (const f of w.foes) if (f.kind === "drowned") this.drawDrowned(g2, f, t);
-        for (const f of w.foes) if (f.kind === "shade") this.drawMonk(g2, f, t);
-        this.drawMonk(g2, w.hero, t);
-        for (const f of w.foes) if (f.kind === "hand") this.drawHand(g2, f, t);
-        if (w.beast) this.drawBeastFire(g2, t);
+        for (const f of w.foes) if (f.kind === "skeleton") this.drawSkeleton(pen, f, t);
+        for (const f of w.foes) if (f.kind === "hound") this.drawHound(pen, f, t);
+        for (const f of w.foes) if (f.kind === "ghost") this.drawGhost(pen, f, t);
+        for (const f of w.foes) if (f.kind === "skull") this.drawSkull(pen, f, t);
+        for (const f of w.foes) if (f.kind === "reaper") this.drawReaper(pen, f, t);
+        for (const f of w.foes) if (f.kind === "beast") this.drawBeast(pen, f, t);
+        this.drawScythe(pen, t);
+        for (const f of w.foes) if (f.kind === "crow") this.drawCrow(pen, f, t);
+        this.drawFlocks(pen, t);
+        for (const f of w.foes) if (f.kind === "ghoul") this.drawGhoul(pen, f, t);
+        for (const f of w.foes) if (f.kind === "drowned") this.drawDrowned(pen, f, t);
+        for (const f of w.foes) if (f.kind === "shade") this.drawMonk(pen, f, t);
+        this.drawMonk(pen, w.hero, t);
+        for (const f of w.foes) if (f.kind === "hand") this.drawHand(pen, f, t);
+        if (w.beast) this.drawBeastFire(pen, t);
       }
-      for (const fx of this.effects) this.drawEffect(g2, fx);
-      this.drawRings(g2);
+      for (const fx of this.effects) this.drawEffect(pen, fx);
+      this.drawRings(pen);
       for (const q of this.particles) {
-        g2.fillStyle = q.color;
-        g2.fillRect(Math.round(q.x), Math.round(q.y), 2, 2);
+        pen.fillStyle = q.color;
+        pen.fillRect(Math.round(q.x), Math.round(q.y), 2, 2);
       }
       const hero2 = w.hero;
       if (!this.ash) for (const d of this.blood.drops) {
         if (hidesHero(hero2, d.x, d.y)) continue;
-        g2.fillStyle = BLOOD_COLORS[d.shade];
-        g2.fillRect(Math.round(d.x), Math.round(d.y), d.size, d.size);
+        pen.fillStyle = BLOOD_COLORS[d.shade];
+        pen.fillRect(Math.round(d.x), Math.round(d.y), d.size, d.size);
         if (Math.abs(d.vx) + Math.abs(d.vy) > 220) {
-          g2.fillStyle = BLOOD_COLORS[Math.max(0, d.shade - 1)];
-          g2.fillRect(Math.round(d.x - d.vx * 0.012), Math.round(d.y - d.vy * 0.012), 1, 1);
-          g2.fillRect(Math.round(d.x - d.vx * 0.022), Math.round(d.y - d.vy * 0.022), 1, 1);
+          pen.fillStyle = BLOOD_COLORS[Math.max(0, d.shade - 1)];
+          pen.fillRect(Math.round(d.x - d.vx * 0.012), Math.round(d.y - d.vy * 0.012), 1, 1);
+          pen.fillRect(Math.round(d.x - d.vx * 0.022), Math.round(d.y - d.vy * 0.022), 1, 1);
         }
       }
-      if (!this.ash) this.drawPools(g2, t, cx);
-      g2.setTransform(1, 0, 0, 1, 0, 0);
-      if (detail.level > BARE) this.lights.haze(g2);
-      g2.translate(-cx, -cy);
-      this.drawRival(g2);
-      this.drawAir(g2, t);
-      g2.setTransform(1, 0, 0, 1, 0, 0);
-      if (w.fall) this.drawFall(g2, w.fall, cx, cy, t);
-      if (level.settings.rain) this.drawRain(g2, cx, cy, t);
-      if (level.settings.water > 0) this.drawWater(g2, cx, cy, t);
-      if (level.settings.snow) paintSnow(g2, cx, cy, t);
-      if (this.storm && this.storm.glow > 0) {
-        g2.save();
-        g2.globalCompositeOperation = "lighter";
-        g2.fillStyle = `rgba(120,130,205,${LIGHTNING.everywhere * this.storm.glow})`;
-        g2.fillRect(0, 0, VIEW_W, VIEW_H);
-        g2.restore();
+      if (!this.ash) this.drawPools(pen, t, cx);
+      pen.setTransform(1, 0, 0, 1, 0, 0);
+      if (this.layers) this.lift(g2, this.layers.bodies);
+      const lit = this.layers ? this.layers.glow.getContext("2d") : g2;
+      if (this.layers) {
+        lit.setTransform(1, 0, 0, 1, 0, 0);
+        lit.globalCompositeOperation = "source-over";
+        lit.fillStyle = "#000";
+        lit.fillRect(0, 0, VIEW_W, VIEW_H);
       }
-      if (detail.level >= FULL) this.grade.glow(g2);
-      this.closeIn(g2, cx, cy);
+      if (detail.level > BARE) this.lights.haze(lit);
+      pen.translate(-cx, -cy);
+      if (!this.filming) this.drawRival(g2);
+      this.drawAir(pen, t);
+      pen.setTransform(1, 0, 0, 1, 0, 0);
+      if (w.fall) this.drawFall(g2, w.fall, cx, cy, t);
+      if ((level.settings.rain || level.settings.snow) && this.layers) {
+        for (const [into, part] of [[this.layers.rainFar, 1], [this.layers.rainNear, 2]]) {
+          const k = into.getContext("2d");
+          k.setTransform(1, 0, 0, 1, 0, 0);
+          k.clearRect(0, 0, VIEW_W, VIEW_H);
+          if (level.settings.rain) this.drawRain(k, cx, cy, t, part);
+          if (level.settings.snow && part === 2) paintSnow(k, cx, cy, t);
+        }
+      } else if (level.settings.rain) this.drawRain(g2, cx, cy, t);
+      if (level.settings.water > 0 && this.layers) {
+        const w2 = this.layers.water.getContext("2d");
+        w2.setTransform(1, 0, 0, 1, 0, 0);
+        w2.clearRect(0, 0, VIEW_W, VIEW_H);
+        this.drawWater(w2, cx, cy, t, this.composeWhole());
+      } else if (level.settings.water > 0) this.drawWater(g2, cx, cy, t);
+      if (level.settings.snow && !this.layers) paintSnow(g2, cx, cy, t);
+      if (this.storm && this.storm.glow > 0) {
+        lit.save();
+        lit.globalCompositeOperation = "lighter";
+        lit.fillStyle = `rgba(120,130,205,${LIGHTNING.everywhere * this.storm.glow})`;
+        lit.fillRect(0, 0, VIEW_W, VIEW_H);
+        lit.restore();
+      }
+      if (detail.level >= FULL) {
+        if (this.layers) this.grade.glow(lit, this.composeWhole());
+        else this.grade.glow(g2);
+      }
+      if (!this.layers) this.closeIn(g2, cx, cy);
       this.grade.vignette(g2);
       if (!this.ash) this.drawLens(g2);
       if (this.collisions) this.drawCollisions(g2, cx, cy);
       if (!this.scenery) this.hud.draw(g2, t, paused, this.won, this.pauseAt, this.demo, this.hint);
     }
+    // The picture drawn so far taken off as a layer of the relief, and the canvas left clear for the next.
+    lift(g2, into) {
+      const k = into.getContext("2d");
+      k.globalCompositeOperation = "copy";
+      k.drawImage(g2.canvas, 0, 0);
+      k.globalCompositeOperation = "source-over";
+      g2.save();
+      g2.setTransform(1, 0, 0, 1, 0, 0);
+      g2.clearRect(0, 0, VIEW_W, VIEW_H);
+      g2.restore();
+    }
+    /**
+     * The whole level lit, as the game lights it, for the model seen when one comes in: the room drawn a screen at a
+     * time, the camera set over each in turn, into a picture as big as the level. The bodies are left out.
+     */
+    paintLitRoom(layers) {
+      const painting = this.lightRoom(layers);
+      while (!painting.step()) {
+      }
+      return painting.room;
+    }
+    /** The same, a screen at each step: `step` paints the next and says whether the whole level is done. */
+    lightRoom(layers) {
+      const level = this.world.level, room = Object.assign(document.createElement("canvas"), { width: level.width, height: level.height });
+      const k = room.getContext("2d"), scratch = Object.assign(document.createElement("canvas"), { width: VIEW_W, height: VIEW_H }).getContext("2d");
+      const at = (size, view) => {
+        const max = Math.max(0, size - view), xs = [];
+        for (let v = 0; v < max; v += view) xs.push(v);
+        xs.push(max);
+        return xs;
+      };
+      const screens = at(level.height, VIEW_H).flatMap((y) => at(level.width, VIEW_W).map((x) => [x, y]));
+      let next = 0;
+      return {
+        room,
+        step: () => {
+          if (next >= screens.length) return true;
+          const [x, y] = screens[next++];
+          const was = { x: this.camera.x, y: this.camera.y, layers: this.layers, hint: this.hint };
+          this.layers = layers;
+          this.hint = null;
+          this.camera.x = x;
+          this.camera.y = y;
+          this.draw(scratch, 0, false);
+          k.drawImage(layers.room, x, y);
+          this.camera.x = was.x;
+          this.camera.y = was.y;
+          this.layers = was.layers;
+          this.hint = was.hint;
+          return next >= screens.length;
+        }
+      };
+    }
+    /** Where the camera stood for the last frame drawn (its shake included). */
+    get drawnAt() {
+      return this.seenFrom;
+    }
+    seenFrom = [0, 0];
     // Closes in on a finishing blow: the picture drawn so far is enlarged round the place of the blow.
     closeIn(g2, cx, cy) {
       const z = this.punch;
@@ -8196,7 +9815,7 @@
       this.ripples.push({ x, t: 0, size });
     }
     // Rain falling through the place: thin slanting streaks, the same at the same time.
-    drawRain(g2, cx, cy, t) {
+    drawRain(g2, cx, cy, t, part = 0) {
       g2.save();
       g2.globalCompositeOperation = "lighter";
       const first = Math.max(0, Math.floor(cx / TILE)), last = Math.min(this.rain.length - 1, Math.floor((cx + VIEW_W) / TILE));
@@ -8205,6 +9824,7 @@
         if (bottom === null) continue;
         for (let i = 0; i < 7; i++) {
           const n = c * 7 + i, speed = 430 + hash5(n, 5) * 170, span = bottom + 40;
+          if (part && hash5(n, 9) < 0.5 !== (part === 1)) continue;
           const y = (t * speed + hash5(n, 6) * span) % span - 40, x = c * TILE + Math.floor(hash5(n, 7) * TILE);
           const len = Math.min(9, bottom - y);
           if (len <= 0) continue;
@@ -8216,7 +9836,7 @@
     }
     // The water: under its surface, the place above mirrored and trembling, darker as it deepens; the
     // blood in it; its surface glittering; rings on it; light thrown up on the wall above.
-    drawWater(out, cx, cy, t) {
+    drawWater(out, cx, cy, t, seen = out.canvas) {
       const water = this.world.level.settings.water, wy = Math.round(water - cy);
       if (wy >= VIEW_H || wy < -VIEW_H) return;
       const top = Math.max(0, wy);
@@ -8224,7 +9844,7 @@
       this.waterView ??= Object.assign(document.createElement("canvas"), { width: VIEW_W, height: VIEW_H });
       const m = this.mirror.getContext("2d");
       m.clearRect(0, 0, VIEW_W, VIEW_H);
-      m.drawImage(out.canvas, 0, 0);
+      m.drawImage(seen, 0, 0);
       const g2 = this.waterView.getContext("2d");
       g2.globalCompositeOperation = "source-over";
       g2.globalAlpha = 1;
@@ -8426,6 +10046,10 @@
       const lamp = this.lights.sample(x, feet - 12).key;
       const away = lamp ? Math.max(-1, Math.min(1, (x - lamp.x) / FOOT_LEAN)) : 0;
       const from = x - half - Math.max(0, -away) * half * FOOT_LONG, to5 = x + half + Math.max(0, away) * half * FOOT_LONG;
+      if (this.layers) {
+        this.feetDark.push({ x, feet, from, to: to5, dark: FOOT_DARK });
+        return;
+      }
       const dark = g2.createLinearGradient(from, 0, to5, 0), mid = (x - from) / (to5 - from);
       dark.addColorStop(0, "rgba(0,0,0,0)");
       dark.addColorStop(mid, `rgba(0,0,0,${FOOT_DARK})`);
@@ -8653,11 +10277,11 @@
   };
 
   // src/render/tube.ts
-  var VERTEX = `
+  var VERTEX3 = `
 attribute vec2 a_pos;
 varying vec2 v_uv;
 void main() { v_uv = a_pos * 0.5 + 0.5; gl_Position = vec4(a_pos, 0.0, 1.0); }`;
-  var FRAGMENT = `
+  var FRAGMENT2 = `
 precision mediump float;
 uniform sampler2D u_tex;
 uniform vec2 u_src;
@@ -8759,7 +10383,7 @@ void main() {
         gl.compileShader(s);
         return gl.getShaderParameter(s, gl.COMPILE_STATUS) ? s : null;
       };
-      const vs = shader(gl.VERTEX_SHADER, VERTEX), fs = shader(gl.FRAGMENT_SHADER, FRAGMENT), program = gl.createProgram();
+      const vs = shader(gl.VERTEX_SHADER, VERTEX3), fs = shader(gl.FRAGMENT_SHADER, FRAGMENT2), program = gl.createProgram();
       if (!vs || !fs || !program) return;
       gl.attachShader(program, vs);
       gl.attachShader(program, fs);
@@ -9578,6 +11202,10 @@ html.touch #touch { display:block; }
     let world = null, stage = null;
     let recorder = new Recorder();
     let last = 0, bank = 0, clock = 0, paused = false;
+    let lastLevel = -1;
+    let comingIn = false;
+    let leftLevel = false;
+    let lighting = null;
     let letGo = false;
     const trial = testMode(location.search);
     const board = new Board(trial ? apart(browserStore()) : browserStore());
@@ -9620,6 +11248,7 @@ html.touch #touch { display:block; }
         }
       }
       if (changed === "sounds") sound.play("hit");
+      if (changed === "view") seeAs(settings.view);
     };
     const tunes = jukebox(TITLE_TUNE, levels.map((l) => l.settings));
     let ownTune = null;
@@ -9678,8 +11307,13 @@ html.touch #touch { display:block; }
       bank = 0;
       world.waiting = !demo;
       letGo = false;
+      lighting = null;
+      leftLevel = true;
+      if (!demo && i !== lastLevel) comingIn = true;
+      if (!demo) lastLevel = i;
     };
     const show = (s) => {
+      lastLevel = -1;
       if (s === "credits") {
         scene = s;
         sceneT = 0;
@@ -9719,7 +11353,57 @@ html.touch #touch { display:block; }
       fromTitle = false;
       start(asked);
     }
-    window.__game = { version: VERSION, get titleStorm() {
+    if (new URLSearchParams(location.search).get("light") === "canvas") lightMode.gl = false;
+    let relief = null;
+    const comeIn = (st) => {
+      if (!relief) {
+        try {
+          relief = new Relief(document.getElementById("tube"));
+        } catch (err) {
+          console.warn("no relief:", err);
+          return;
+        }
+      }
+      if (relief.ok) lighting = st.lightRoom(relief.layers);
+    };
+    function seeAs(view) {
+      if (view === "relief" && !relief) {
+        try {
+          relief = new Relief(document.getElementById("tube"));
+        } catch (err) {
+          console.warn("no relief:", err);
+          return;
+        }
+      }
+      if (relief) relief.on = view === "relief";
+    }
+    window.addEventListener("keydown", (e) => {
+      if (e.code !== "KeyU" || e.repeat) return;
+      lightMode.bumps = !lightMode.bumps;
+      hint = { text: lightMode.bumps ? "STONE UNDER THE LAMPS: ON" : "STONE UNDER THE LAMPS: OFF", t: 0 };
+    });
+    window.addEventListener("keydown", (e) => {
+      if (e.code !== "KeyB" || e.repeat || options || naming) return;
+      apply({ ...settings, view: settings.view === "relief" ? "flat" : "relief" }, "view");
+      hint = { text: settings.view === "relief" ? "RELIEF" : "FLAT", t: 0 };
+    });
+    if (settings.view === "relief") seeAs("relief");
+    window.addEventListener("keydown", (e) => {
+      if (e.code !== "KeyT" || e.repeat) return;
+      lightMode.gl = !lightMode.gl;
+      hint = { text: lightMode.gl ? "LIGHT: GRAPHICS CARD" : "LIGHT: CANVAS", t: 0 };
+    });
+    window.__game = { direct: (pose) => {
+      if (relief) relief.directed = pose;
+    }, get film() {
+      return relief?.cinema ?? null;
+    }, get clock() {
+      return clock;
+    }, lightMode, probe, relief: (on) => {
+      if (!relief) relief = new Relief(document.getElementById("tube"));
+      relief.on = on;
+      return relief;
+    }, version: VERSION, get titleStorm() {
       return titleStorm;
     }, get hints() {
       return [...hintsSeen];
@@ -9860,6 +11544,24 @@ html.touch #touch { display:block; }
       }
       st.collisions = collisions;
       st.pauseAt = pauseMenu.line;
+      if (leftLevel) {
+        leftLevel = false;
+        if (relief) relief.cinema = null;
+      }
+      if (comingIn) {
+        comingIn = false;
+        lighting = null;
+        comeIn(st);
+      }
+      if (w.state === "won" && scene === "play" && relief?.ok && !relief.cinema?.out && !lighting?.out) lighting = { ...st.lightRoom(relief.layers), out: true };
+      if (lighting && relief && lighting.step()) {
+        if (lighting.out) relief.goOut(lighting.room);
+        else relief.comeIn(lighting.room);
+        lighting = null;
+      }
+      st.layers = relief && relief.ok && relief.wants(st.closing) ? relief.layers : null;
+      st.filming = !!st.layers && !!relief?.cinema;
+      if (relief?.cinema && !relief.cinema.out && c.any && relief.cinema.t > 0.3) relief.cinema.hurry = true;
       if (hint && !paused && !w.waiting) {
         hint.t += elapsed;
         if (hint.t > HINT_TIME) hint = null;
@@ -9875,8 +11577,13 @@ html.touch #touch { display:block; }
       st.draw(g, clock, paused && !options);
       if (options) drawOptions(g, clock, options, sound.musicOn);
       if (trial) text(g, "TEST  N WINS THE LEVEL", 16, VIEW_H - 20, "#ff8a2a");
+      if (st.layers && relief) relief.draw(w.grid, st.drawnAt[0], st.drawnAt[1], w.hero.vx, w.hero.x + w.hero.w / 2, g.canvas, elapsed, st.skyHoles, st.planes, w.level.settings.water, st.painted, st.closing, w.level.settings.rain || !!w.level.settings.snow, st.feetDark, st.lamps);
     };
     const glaze = () => {
+      if (relief) {
+        if (!relief.drew) relief.hide();
+        relief.drew = false;
+      }
       if (settings.screen === "sharp" || !tube?.ok) return;
       tube.draw();
       if (!tube.ok) screenAs(settings.screen);

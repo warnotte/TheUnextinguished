@@ -3,6 +3,9 @@
 
 import { type Pose, poseAt, type Run } from '../replay';
 import { HERO_LIGHT, hidesHero, wearsBlood } from './sight';
+import { ladderMask } from './relief';
+import { normalMap } from './bumps';
+import { lightMode } from './lightgl';
 import { BARE, detail, FULL } from './detail';
 import { EFFECTS, effectDuration, KINDS, SHEETS, STRIPS, MONK_FRAMES } from '../level/kinds';
 import { GHOST, SKULL } from '../sim/creatures';
@@ -19,11 +22,12 @@ import type { Assets } from './assets';
 import { ashFrom } from './ash';
 import { Blood, BLOOD_COLORS } from './blood';
 import { Grade } from './grade';
+import { lightApart } from './apart';
 import { Lens } from './lens';
 import { Camera, VIEW_H, VIEW_W } from './camera';
 import { type Caster, clipTo, type Light, LightSheet, shaftPath, shafts } from './lighting';
 import { flashSource, reach, rimOffset } from './shading';
-import { groundLine, rainLine, paintBackdrop } from './scene';
+import { groundLine, rainLine, paintBackdrop, PAINTED } from './scene';
 import { paintCemetery, paintSky, paintSnow } from './sky';
 import { drawBolt, Storm } from './storm';
 import type { LevelResult, Words } from '../campaign';
@@ -71,6 +75,72 @@ export class Stage {
   private readonly lens = new Lens(VIEW_W, VIEW_H);     // blood thrown at the screen
   /** The best run of this level, shown again beside the hero; none, or hidden: null. */
   rival: Run | null = null;
+  /** A trial: where the picture is drawn in layers (the room lit; the bodies and what flies) for the relief; null, drawn whole. What lies on the glass stays on the canvas drawn on. */
+  /** A film of the relief plays (the level seen as a model): the best run's pale light, which belongs to the room, is not drawn on the glass. */
+  filming = false;
+  layers: { room: HTMLCanvasElement; bodies: HTMLCanvasElement; sky: HTMLCanvasElement; skyMiddle: HTMLCanvasElement; skyNear: HTMLCanvasElement; air: HTMLCanvasElement; water: HTMLCanvasElement; rainFar: HTMLCanvasElement; rainNear: HTMLCanvasElement; glow: HTMLCanvasElement; shine: HTMLCanvasElement } | null = null;
+
+  /** Where the picture closes in on a finishing blow, and how much (1: not at all): the relief comes closer to it in the depth. */
+  get closing(): { x: number; y: number; zoom: number } | null {
+    const z = this.punch;
+    if (!z) return null;
+    const k = z.t < ZOOM_IN ? z.t / ZOOM_IN : z.t < ZOOM_HOLD ? 1 : 1 - (z.t - ZOOM_HOLD) / (ZOOM_OUT - ZOOM_HOLD);
+    return { x: z.x, y: z.y, zoom: 1 + (ZOOM - 1) * k * (2 - k) };
+  }
+
+  // The layers laid together again (the room, the bats, the bodies): what the water mirrors, what the glow is made from.
+  private composeWhole(): HTMLCanvasElement {
+    const L = this.layers!;
+    this.whole ??= Object.assign(document.createElement('canvas'), { width: VIEW_W, height: VIEW_H });
+    const k = this.whole.getContext('2d')!;
+    k.globalCompositeOperation = 'copy'; k.drawImage(L.room, 0, 0); k.globalCompositeOperation = 'source-over';
+    k.drawImage(L.air, 0, 0); k.drawImage(L.bodies, 0, 0);
+    // With the light laid on it so far (the haze, the shafts), as the flat game's picture has it at that point.
+    k.globalCompositeOperation = 'lighter'; k.drawImage(L.shine, 0, 0);
+    k.globalCompositeOperation = 'screen'; k.drawImage(L.glow, 0, 0); k.globalCompositeOperation = 'source-over';
+    return this.whole;
+  }
+  private whole: HTMLCanvasElement | null = null;               // the layers laid together again: what the water mirrors
+  private planesMap: HTMLCanvasElement | null = null;
+  /** In layers, the dark under each body's feet, for the relief to lay on the floor: where, from where to where across, how dark. */
+  readonly feetDark: { x: number; feet: number; from: number; to: number; dark: number }[] = [];
+  /**
+   * Which plane each pixel of the room belongs to (red: 0 the wall, 1 the stone, 2 the decor that stands, 3 a
+   * ladder's rails and rungs), found by painting the room step by step and comparing the steps. Made once.
+   */
+  get planes(): HTMLCanvasElement {
+    if (this.planesMap) return this.planesMap;
+    const level = this.world.level, W = level.width, H = level.height;
+    const shot = (stop: number): Uint8ClampedArray => paintBackdrop(level, this.assets, stop).getContext('2d')!.getImageData(0, 0, W, H).data;
+    const steps = [PAINTED.hung, PAINTED.ground, PAINTED.corners, PAINTED.stone, PAINTED.standing].map(shot);
+    steps.push(this.backdrop.getContext('2d')!.getImageData(0, 0, W, H).data);
+    const rails = ladderMask(level.grid).getContext('2d')!.getImageData(0, 0, W, H).data;
+    // What each step painted: [the step before, the step], the plane it is on. The last that painted a pixel has it.
+    const PLANE = [1, 0, 1, 2, 3];            // the ground, the corners (on the wall), the stone, the standing decor, the ladders
+    const out = new ImageData(W, H), o = out.data;
+    for (let i = 0; i < W * H * 4; i += 4) {
+      let plane = 0;
+      for (let s = steps.length - 1; s >= 1; s--) {
+        const a = steps[s - 1], b = steps[s];
+        if (a[i] !== b[i] || a[i + 1] !== b[i + 1] || a[i + 2] !== b[i + 2] || a[i + 3] !== b[i + 3]) { plane = PLANE[s - 1]; break; }
+      }
+      // What a ladder's picture paints off its rails and rungs (its shadow, its edges) is neither the ladder, which
+      // stands before the wall, nor the wall: left there, it made a dark second ladder beside the first. Plane 4: nothing.
+      if (plane === 3 && rails[i] + rails[i + 1] === 0) plane = 4;
+      o[i] = plane; o[i + 3] = 255;
+    }
+    this.planesMap = Object.assign(document.createElement('canvas'), { width: W, height: H });
+    this.planesMap.getContext('2d')!.putImageData(out, 0, 0);
+    return this.planesMap;
+  }
+  /** The room as it is painted, before any light, and the ambient light of the last frame: for what the relief sees past the screen. */
+  get painted(): { room: HTMLCanvasElement; ambient: readonly number[] } { return { room: this.backdrop, ambient: this.lights.ambientNow }; }
+  /** The windows that throw a shaft of moonlight (their top-left corner). */
+  get windows(): readonly { x: number; y: number }[] { return this.lights.windows; }
+  /** The lamps of the last frame drawn. */
+  get lamps(): readonly { x: number; y: number; radius: number; strength: number; color: readonly number[]; cool?: boolean }[] { return this.lights.lampsNow; }
+  /** Where the room is open on the sky (the level's size, opaque there), or null if it is nowhere. */
+  get skyHoles(): HTMLCanvasElement | null { return this.holes; }
   private readonly grade = new Grade();                 // the glow of what is bright, the dark at the edges
   private readonly stains: HTMLCanvasElement;          // the blood that has landed: it stays for the whole game
   private effects: Playing[] = [];
@@ -310,6 +380,8 @@ export class Stage {
     const jolt = w.shake > 0 ? [Math.round((Math.random() - 0.5) * 6), Math.round((Math.random() - 0.5) * 6)]
       : w.fall && w.state === 'play' ? [Math.round((Math.random() - 0.5) * 3), Math.round((Math.random() - 0.5) * 3)] : [0, 0];
     const cx = this.camera.x - jolt[0], cy = this.camera.y - jolt[1];
+    this.seenFrom = [cx, cy];
+    this.feetDark.length = 0;
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.imageSmoothingEnabled = false;
     g.fillStyle = '#0a0814'; g.fillRect(0, 0, VIEW_W, VIEW_H);
@@ -322,7 +394,7 @@ export class Stage {
 
     g.translate(-cx, -cy);
     this.drawLoops(g, t, false);
-    this.drawBats(g, t);
+    if (!this.layers) this.drawBats(g, t);
     this.drawDoor(g, t);
     this.drawLoops(g, t, true);
     for (const o of level.objects) {
@@ -331,7 +403,9 @@ export class Stage {
     }
     g.setTransform(1, 0, 0, 1, 0, 0);
 
-    // The light falls on the wall and on what hangs on it; the bodies throw their shadows there.
+    // The light falls on the wall and on what hangs on it; the bodies throw their shadows there. Laid by the graphics
+    // card, it brings out the relief of the painted stone (made once, when first asked for).
+    if (lightMode.gl && lightMode.bumps && !this.lights.normals && !this.scenery) this.lights.normals = normalMap(this.backdrop);
     const moving = this.movingLights(t);
     const casters = this.casters(t);
     this.lights.draw(g, cx, cy, level.settings.darkness * (1 - 0.6 * this.dawnLight()), this.restingLights(), moving, t, casters);
@@ -341,8 +415,18 @@ export class Stage {
     if (this.holes && this.skyView) {
       const k = this.skyView.getContext('2d')!;
       k.globalCompositeOperation = 'source-over';
-      if (level.settings.skyline === 'cemetery') paintCemetery(k, cx, this.ground - cy, t, { moon: this.assets.image('cemetery/bg-moon'), mountains: this.assets.image('cemetery/bg-mountains'), graveyard: this.assets.image('cemetery/bg-graveyard') }, this.dawnLight());
-      else paintSky(k, cx, level.height - VIEW_H - cy, t, level.settings.snow);
+      // In layers, the sky in its planes: the far one here, the others each on its own, for the relief to set at their distances.
+      const part = this.layers ? 'far' : 'all';
+      const sky = (into: CanvasRenderingContext2D, p: 'all' | 'far' | 'middle' | 'near'): void => {
+        if (level.settings.skyline === 'cemetery') paintCemetery(into, cx, this.ground - cy, t, { moon: this.assets.image('cemetery/bg-moon'), mountains: this.assets.image('cemetery/bg-mountains'), graveyard: this.assets.image('cemetery/bg-graveyard') }, this.dawnLight(), p);
+        else paintSky(into, cx, level.height - VIEW_H - cy, t, level.settings.snow, p);
+      };
+      sky(k, part);
+      if (this.layers) for (const [into, p] of [[this.layers.skyMiddle, 'middle'], [this.layers.skyNear, 'near']] as const) {
+        const m = into.getContext('2d')!;
+        m.setTransform(1, 0, 0, 1, 0, 0); m.globalCompositeOperation = 'source-over'; m.clearRect(0, 0, VIEW_W, VIEW_H);
+        sky(m, p);
+      }
       const storm = this.storm;
       if (storm && storm.flash > 0) {                // the whole sky lights up
         k.globalCompositeOperation = 'lighter';
@@ -350,6 +434,7 @@ export class Stage {
       }
       if (level.settings.omen) { k.globalCompositeOperation = 'source-over'; this.drawOmen(k, t, cx); }
       if (storm?.bolt) drawBolt(k, storm.bolt, Math.min(1, 0.35 + storm.flash));
+      if (this.layers) { const s = this.layers.sky.getContext('2d')!; s.globalCompositeOperation = 'copy'; s.drawImage(this.skyView, 0, 0); s.globalCompositeOperation = 'source-over'; }
       k.globalCompositeOperation = 'destination-in';
       k.drawImage(this.holes, -cx, -cy);
       // The bats fly inside, in front of the opening: the sky is not laid over them.
@@ -358,67 +443,143 @@ export class Stage {
       g.drawImage(this.skyView, 0, 0);
     }
 
-    // What burns or glows is not darkened; the hero takes the light of where he stands.
-    g.translate(-cx, -cy);
-    this.drawBells(g);                               // it hangs in front of the opening, over the sky
-    this.drawEmbers(g, t);
-    this.drawCandles(g, t);
-    this.drawBraziers(g, t);
-    if (!this.scenery) {
-      if (w.boss) { this.drawDemon(g, w.boss, t); this.drawWaves(g, w.boss, t); }
-      for (const f of w.foes) if (f.kind === 'skeleton') this.drawSkeleton(g, f, t);
-      for (const f of w.foes) if (f.kind === 'hound') this.drawHound(g, f, t);
-      for (const f of w.foes) if (f.kind === 'ghost') this.drawGhost(g, f, t);
-      for (const f of w.foes) if (f.kind === 'skull') this.drawSkull(g, f, t);
-      for (const f of w.foes) if (f.kind === 'reaper') this.drawReaper(g, f, t);
-      for (const f of w.foes) if (f.kind === 'beast') this.drawBeast(g, f, t);
-      this.drawScythe(g, t);
-      for (const f of w.foes) if (f.kind === 'crow') this.drawCrow(g, f, t);
-      this.drawFlocks(g, t);
-      for (const f of w.foes) if (f.kind === 'ghoul') this.drawGhoul(g, f, t);
-      for (const f of w.foes) if (f.kind === 'drowned') this.drawDrowned(g, f, t);
-      for (const f of w.foes) if (f.kind === 'shade') this.drawMonk(g, f, t);
-      this.drawMonk(g, w.hero, t);
-      for (const f of w.foes) if (f.kind === 'hand') this.drawHand(g, f, t);           // in front of the feet it holds
-      if (w.beast) this.drawBeastFire(g, t);                                             // its fire, in front of all
+    if (this.layers) {
+      this.lift(g, this.layers.room);
+      // The bats, in a layer of their own: they fly in the room, between its pillars and the bodies. The light does
+      // not fall on them there; they are darkened as it would.
+      const k = this.layers.air.getContext('2d')!;
+      k.setTransform(1, 0, 0, 1, 0, 0); k.clearRect(0, 0, VIEW_W, VIEW_H);
+      k.translate(-cx, -cy); k.filter = 'brightness(0.55)'; this.drawBats(k, t); k.filter = 'none'; k.setTransform(1, 0, 0, 1, 0, 0);
     }
-    for (const fx of this.effects) this.drawEffect(g, fx);
-    this.drawRings(g);
-    for (const q of this.particles) { g.fillStyle = q.color; g.fillRect(Math.round(q.x), Math.round(q.y), 2, 2); }
+
+    // In layers, what is drawn as light with the bodies (a halo, a glimmer) goes in a layer of its own, laid on as
+    // light: on the bodies' layer it would be laid as a pane, and dim what it should light.
+    const shine = this.layers ? this.layers.shine.getContext('2d')! : null;
+    if (shine) { shine.setTransform(1, 0, 0, 1, 0, 0); shine.globalCompositeOperation = 'source-over'; shine.clearRect(0, 0, VIEW_W, VIEW_H); }
+    const pen = shine ? lightApart(g, shine) : g;
+    // What burns or glows is not darkened; the hero takes the light of where he stands.
+    pen.translate(-cx, -cy);
+    this.drawBells(pen);                               // it hangs in front of the opening, over the sky
+    this.drawEmbers(pen, t);
+    this.drawCandles(pen, t);
+    this.drawBraziers(pen, t);
+    if (!this.scenery) {
+      if (w.boss) { this.drawDemon(pen, w.boss, t); this.drawWaves(pen, w.boss, t); }
+      for (const f of w.foes) if (f.kind === 'skeleton') this.drawSkeleton(pen, f, t);
+      for (const f of w.foes) if (f.kind === 'hound') this.drawHound(pen, f, t);
+      for (const f of w.foes) if (f.kind === 'ghost') this.drawGhost(pen, f, t);
+      for (const f of w.foes) if (f.kind === 'skull') this.drawSkull(pen, f, t);
+      for (const f of w.foes) if (f.kind === 'reaper') this.drawReaper(pen, f, t);
+      for (const f of w.foes) if (f.kind === 'beast') this.drawBeast(pen, f, t);
+      this.drawScythe(pen, t);
+      for (const f of w.foes) if (f.kind === 'crow') this.drawCrow(pen, f, t);
+      this.drawFlocks(pen, t);
+      for (const f of w.foes) if (f.kind === 'ghoul') this.drawGhoul(pen, f, t);
+      for (const f of w.foes) if (f.kind === 'drowned') this.drawDrowned(pen, f, t);
+      for (const f of w.foes) if (f.kind === 'shade') this.drawMonk(pen, f, t);
+      this.drawMonk(pen, w.hero, t);
+      for (const f of w.foes) if (f.kind === 'hand') this.drawHand(pen, f, t);           // in front of the feet it holds
+      if (w.beast) this.drawBeastFire(pen, t);                                             // its fire, in front of all
+    }
+    for (const fx of this.effects) this.drawEffect(pen, fx);
+    this.drawRings(pen);
+    for (const q of this.particles) { pen.fillStyle = q.color; pen.fillRect(Math.round(q.x), Math.round(q.y), 2, 2); }
     const hero = w.hero;
     if (!this.ash) for (const d of this.blood.drops) {
       if (hidesHero(hero, d.x, d.y)) continue;                  // no drop in front of the hero: he is kept in sight
-      g.fillStyle = BLOOD_COLORS[d.shade]; g.fillRect(Math.round(d.x), Math.round(d.y), d.size, d.size);
+      pen.fillStyle = BLOOD_COLORS[d.shade]; pen.fillRect(Math.round(d.x), Math.round(d.y), d.size, d.size);
       if (Math.abs(d.vx) + Math.abs(d.vy) > 220) {               // a fast drop draws a short tail behind it
-        g.fillStyle = BLOOD_COLORS[Math.max(0, d.shade - 1)];
-        g.fillRect(Math.round(d.x - d.vx * 0.012), Math.round(d.y - d.vy * 0.012), 1, 1);
-        g.fillRect(Math.round(d.x - d.vx * 0.022), Math.round(d.y - d.vy * 0.022), 1, 1);
+        pen.fillStyle = BLOOD_COLORS[Math.max(0, d.shade - 1)];
+        pen.fillRect(Math.round(d.x - d.vx * 0.012), Math.round(d.y - d.vy * 0.012), 1, 1);
+        pen.fillRect(Math.round(d.x - d.vx * 0.022), Math.round(d.y - d.vy * 0.022), 1, 1);
       }
     }
-    if (!this.ash) this.drawPools(g, t, cx);
-    g.setTransform(1, 0, 0, 1, 0, 0);
-    if (detail.level > BARE) this.lights.haze(g);
+    if (!this.ash) this.drawPools(pen, t, cx);
+    pen.setTransform(1, 0, 0, 1, 0, 0);
+    if (this.layers) this.lift(g, this.layers.bodies);
+    // In layers, what is laid on with 'screen' (the haze, the flash, the glow) goes on black in a layer of its own,
+    // which the relief lays on the same way, in the room; drawn whole, it is laid on the picture itself.
+    const lit = this.layers ? this.layers.glow.getContext('2d')! : g;
+    if (this.layers) { lit.setTransform(1, 0, 0, 1, 0, 0); lit.globalCompositeOperation = 'source-over'; lit.fillStyle = '#000'; lit.fillRect(0, 0, VIEW_W, VIEW_H); }
+    if (detail.level > BARE) this.lights.haze(lit);
 
-    g.translate(-cx, -cy);
-    this.drawRival(g);
-    this.drawAir(g, t);
-    g.setTransform(1, 0, 0, 1, 0, 0);
+    pen.translate(-cx, -cy);
+    if (!this.filming) this.drawRival(g);
+    this.drawAir(pen, t);                              // the shafts of the windows are added light: in layers, with the bodies'
+    pen.setTransform(1, 0, 0, 1, 0, 0);
     if (w.fall) this.drawFall(g, w.fall, cx, cy, t);
-    if (level.settings.rain) this.drawRain(g, cx, cy, t);
-    if (level.settings.water > 0) this.drawWater(g, cx, cy, t);
-    if (level.settings.snow) paintSnow(g, cx, cy, t);
+    if ((level.settings.rain || level.settings.snow) && this.layers) {
+      // In layers, the rain in two: half near the wall, half before the eye; the snow before the eye.
+      for (const [into, part] of [[this.layers.rainFar, 1], [this.layers.rainNear, 2]] as const) {
+        const k = into.getContext('2d')!;
+        k.setTransform(1, 0, 0, 1, 0, 0); k.clearRect(0, 0, VIEW_W, VIEW_H);
+        if (level.settings.rain) this.drawRain(k, cx, cy, t, part);
+        if (level.settings.snow && part === 2) paintSnow(k, cx, cy, t);
+      }
+    } else if (level.settings.rain) this.drawRain(g, cx, cy, t);
+    if (level.settings.water > 0 && this.layers) {
+      // In layers, the water mirrors the layers laid together again, and goes in a layer of its own.
+      const w = this.layers.water.getContext('2d')!;
+      w.setTransform(1, 0, 0, 1, 0, 0); w.clearRect(0, 0, VIEW_W, VIEW_H);
+      this.drawWater(w, cx, cy, t, this.composeWhole());
+    } else if (level.settings.water > 0) this.drawWater(g, cx, cy, t);
+    if (level.settings.snow && !this.layers) paintSnow(g, cx, cy, t);
     if (this.storm && this.storm.glow > 0) {          // the flash comes in through every opening
-      g.save(); g.globalCompositeOperation = 'lighter';
-      g.fillStyle = `rgba(120,130,205,${LIGHTNING.everywhere * this.storm.glow})`; g.fillRect(0, 0, VIEW_W, VIEW_H);
-      g.restore();
+      lit.save(); lit.globalCompositeOperation = 'lighter';
+      lit.fillStyle = `rgba(120,130,205,${LIGHTNING.everywhere * this.storm.glow})`; lit.fillRect(0, 0, VIEW_W, VIEW_H);
+      lit.restore();
     }
-    if (detail.level >= FULL) this.grade.glow(g);         // its filters cost a phone dear
-    this.closeIn(g, cx, cy);
+    // The glow: in layers, made from the layers laid together again, into the layer of light. Its filters cost a phone dear.
+    if (detail.level >= FULL) { if (this.layers) this.grade.glow(lit, this.composeWhole()); else this.grade.glow(g); }
+    if (!this.layers) this.closeIn(g, cx, cy);
     this.grade.vignette(g);
     if (!this.ash) this.drawLens(g);
     if (this.collisions) this.drawCollisions(g, cx, cy);
     if (!this.scenery) this.hud.draw(g, t, paused, this.won, this.pauseAt, this.demo, this.hint);
   }
+
+  // The picture drawn so far taken off as a layer of the relief, and the canvas left clear for the next.
+  private lift(g: CanvasRenderingContext2D, into: HTMLCanvasElement): void {
+    const k = into.getContext('2d')!;
+    k.globalCompositeOperation = 'copy'; k.drawImage(g.canvas, 0, 0); k.globalCompositeOperation = 'source-over';
+    g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, VIEW_W, VIEW_H); g.restore();
+  }
+
+  /**
+   * The whole level lit, as the game lights it, for the model seen when one comes in: the room drawn a screen at a
+   * time, the camera set over each in turn, into a picture as big as the level. The bodies are left out.
+   */
+  paintLitRoom(layers: NonNullable<Stage['layers']>): HTMLCanvasElement {
+    const painting = this.lightRoom(layers);
+    while (!painting.step()) { /* a screen at a time, all at once */ }
+    return painting.room;
+  }
+
+  /** The same, a screen at each step: `step` paints the next and says whether the whole level is done. */
+  lightRoom(layers: NonNullable<Stage['layers']>): { room: HTMLCanvasElement; step(): boolean } {
+    const level = this.world.level, room = Object.assign(document.createElement('canvas'), { width: level.width, height: level.height });
+    const k = room.getContext('2d')!, scratch = Object.assign(document.createElement('canvas'), { width: VIEW_W, height: VIEW_H }).getContext('2d')!;
+    const at = (size: number, view: number): number[] => { const max = Math.max(0, size - view), xs: number[] = []; for (let v = 0; v < max; v += view) xs.push(v); xs.push(max); return xs; };
+    const screens = at(level.height, VIEW_H).flatMap(y => at(level.width, VIEW_W).map(x => [x, y] as const));
+    let next = 0;
+    return {
+      room,
+      step: (): boolean => {
+        if (next >= screens.length) return true;
+        const [x, y] = screens[next++];
+        const was = { x: this.camera.x, y: this.camera.y, layers: this.layers, hint: this.hint };
+        this.layers = layers; this.hint = null; this.camera.x = x; this.camera.y = y;
+        this.draw(scratch, 0, false);
+        k.drawImage(layers.room, x, y);
+        this.camera.x = was.x; this.camera.y = was.y; this.layers = was.layers; this.hint = was.hint;
+        return next >= screens.length;
+      },
+    };
+  }
+
+  /** Where the camera stood for the last frame drawn (its shake included). */
+  get drawnAt(): [number, number] { return this.seenFrom; }
+  private seenFrom: [number, number] = [0, 0];
 
   // Closes in on a finishing blow: the picture drawn so far is enlarged round the place of the blow.
   private closeIn(g: CanvasRenderingContext2D, cx: number, cy: number): void {
@@ -1218,7 +1379,7 @@ export class Stage {
   }
 
   // Rain falling through the place: thin slanting streaks, the same at the same time.
-  private drawRain(g: CanvasRenderingContext2D, cx: number, cy: number, t: number): void {
+  private drawRain(g: CanvasRenderingContext2D, cx: number, cy: number, t: number, part: 0 | 1 | 2 = 0): void {
     g.save(); g.globalCompositeOperation = 'lighter';
     const first = Math.max(0, Math.floor(cx / TILE)), last = Math.min(this.rain.length - 1, Math.floor((cx + VIEW_W) / TILE));
     for (let c = first; c <= last; c++) {
@@ -1226,6 +1387,7 @@ export class Stage {
       if (bottom === null) continue;
       for (let i = 0; i < 7; i++) {
         const n = c * 7 + i, speed = 430 + hash(n, 5) * 170, span = bottom + 40;
+        if (part && (hash(n, 9) < 0.5) !== (part === 1)) continue;
         const y = ((t * speed + hash(n, 6) * span) % span) - 40, x = c * TILE + Math.floor(hash(n, 7) * TILE);
         const len = Math.min(9, bottom - y);
         if (len <= 0) continue;
@@ -1238,14 +1400,14 @@ export class Stage {
 
   // The water: under its surface, the place above mirrored and trembling, darker as it deepens; the
   // blood in it; its surface glittering; rings on it; light thrown up on the wall above.
-  private drawWater(out: CanvasRenderingContext2D, cx: number, cy: number, t: number): void {
+  private drawWater(out: CanvasRenderingContext2D, cx: number, cy: number, t: number, seen: HTMLCanvasElement = out.canvas): void {
     const water = this.world.level.settings.water, wy = Math.round(water - cy);
     if (wy >= VIEW_H || wy < -VIEW_H) return;
     const top = Math.max(0, wy);
     this.mirror ??= Object.assign(document.createElement('canvas'), { width: VIEW_W, height: VIEW_H });
     this.waterView ??= Object.assign(document.createElement('canvas'), { width: VIEW_W, height: VIEW_H });
     const m = this.mirror.getContext('2d')!;
-    m.clearRect(0, 0, VIEW_W, VIEW_H); m.drawImage(out.canvas, 0, 0);
+    m.clearRect(0, 0, VIEW_W, VIEW_H); m.drawImage(seen, 0, 0);
     const g = this.waterView.getContext('2d')!;
     g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
     g.clearRect(0, 0, VIEW_W, VIEW_H);
@@ -1410,6 +1572,8 @@ export class Stage {
     const lamp = this.lights.sample(x, feet - 12).key;
     const away = lamp ? Math.max(-1, Math.min(1, (x - lamp.x) / FOOT_LEAN)) : 0;
     const from = x - half - Math.max(0, -away) * half * FOOT_LONG, to = x + half + Math.max(0, away) * half * FOOT_LONG;
+    // In layers, the relief lays it flat on the floor.
+    if (this.layers) { this.feetDark.push({ x, feet, from, to, dark: FOOT_DARK }); return; }
     const dark = g.createLinearGradient(from, 0, to, 0), mid = (x - from) / (to - from);
     dark.addColorStop(0, 'rgba(0,0,0,0)'); dark.addColorStop(mid, `rgba(0,0,0,${FOOT_DARK})`); dark.addColorStop(1, 'rgba(0,0,0,0)');
     g.fillStyle = dark;

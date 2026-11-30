@@ -69,8 +69,16 @@ function wideSky(moon: CanvasImageSource & { width: number; height: number }): H
   return c;
 }
 
-export function paintCemetery(k: CanvasRenderingContext2D, camX: number, ground: number, t: number, p: CemeteryPictures, dawn = 0): void {
+/** Which planes of a sky to paint: all of them; or, for the relief, the far one (the sky itself), the middle one, the near one. */
+export type SkyPart = 'all' | 'far' | 'middle' | 'near';
+
+export function paintCemetery(k: CanvasRenderingContext2D, camX: number, ground: number, t: number, p: CemeteryPictures, dawn = 0, part: SkyPart = 'all'): void {
   const PW = 384, PH = 224, top = Math.round(ground + 48 - PH), mid = Math.round((VIEW_W - PW) / 2);
+  if (part === 'middle' || part === 'near') {
+    const [picture, depth, lift] = part === 'middle' ? [p.mountains, 0.07, 56] as const : [p.graveyard, 0.25, 0] as const;
+    for (let x = -mod(camX * depth, PW); x < VIEW_W; x += PW) k.drawImage(picture, Math.round(x), top - lift);
+    return;
+  }
   k.fillStyle = '#000022'; k.fillRect(0, 0, VIEW_W, VIEW_H);
   // The view is taller than the pack's screen: the sky hangs from the top of the view, the rest stands on the ground.
   const sky = Math.min(0, top);
@@ -114,14 +122,17 @@ export function paintCemetery(k: CanvasRenderingContext2D, camX: number, ground:
     }
   }
   // The rocks stand higher than the pack sets them, to rise into the taller view; the far graves stay on the ground.
+  if (part === 'far') return;
   for (const [picture, depth, lift] of [[p.mountains, 0.07, 56], [p.graveyard, 0.25, 0]] as const) {
     for (let x = -mod(camX * depth, PW); x < VIEW_W; x += PW) k.drawImage(picture, Math.round(x), top - lift);
   }
 }
 
 /** Paints the whole view with the night. `rise` is 0 at the foot of the level and grows as the camera climbs. */
-export function paintSky(k: CanvasRenderingContext2D, camX: number, rise: number, t: number, snow: boolean): void {
+export function paintSky(k: CanvasRenderingContext2D, camX: number, rise: number, t: number, snow: boolean, part: SkyPart = 'all'): void {
   const r = (x: number, y: number, w: number, h: number, color: string) => { k.fillStyle = color; k.fillRect(Math.round(x), Math.round(y), w, h); };
+  if (part === 'middle') { mountains(r, camX, rise); return; }
+  if (part === 'near') { town(r, camX, rise, t, snow); return; }
   const sky = k.createLinearGradient(0, 0, 0, VIEW_H);
   sky.addColorStop(0, '#070a20'); sky.addColorStop(0.5, '#182058'); sky.addColorStop(1, '#4c3684');
   k.fillStyle = sky; k.fillRect(0, 0, VIEW_W, VIEW_H);
@@ -153,7 +164,15 @@ export function paintSky(k: CanvasRenderingContext2D, camX: number, rise: number
     }
   }
 
-  // Far mountains, their tops under the snow.
+  if (part === 'far') return;
+  mountains(r, camX, rise);
+  town(r, camX, rise, t, snow);
+}
+
+type Rect = (x: number, y: number, w: number, h: number, color: string) => void;
+
+// Far mountains, their tops under the snow.
+function mountains(r: Rect, camX: number, rise: number): void {
   const [hx, hy] = planeShift(DEPTH.mountains, camX, rise);
   for (let x = 0; x < VIEW_W; x += 2) {
     const top = 170 + hy - ridge(x - hx);
@@ -161,7 +180,10 @@ export function paintSky(k: CanvasRenderingContext2D, camX: number, rise: number
     r(x, top, 2, ridge(x - hx) > 18 ? 5 : 2, ridge(x - hx) > 18 ? '#8f9bd8' : '#2b3472');
   }
 
-  // The town: roofs and spires, snow on them, a few windows still lit.
+}
+
+// The town: roofs and spires, snow on them, a few windows still lit; and the snow falling before it.
+function town(r: Rect, camX: number, rise: number, t: number, snow: boolean): void {
   const [tx, ty] = planeShift(DEPTH.town, camX, rise);
   const BLOCK = 30, ground = 262 + ty;
   for (let b = Math.floor(-tx / BLOCK) - 1; b * BLOCK + tx < VIEW_W; b++) {

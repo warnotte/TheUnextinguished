@@ -37,7 +37,10 @@ seconds, the hero out of harm, as the arcade machines did; any key or button bri
 | Restart | R or Enter | Start |
 | Music on / off | M | |
 | Full screen | F, or a double click on the picture | |
-| Options: music, sounds, blood, difficulty, hints, screen, best run, jukebox | O | Select on the title, Y in the pause |
+| Options: music, sounds, blood, difficulty, hints, screen, best run, jukebox, view | O | Select on the title, Y in the pause |
+| The view: flat or in relief | B | (in the options) |
+| The relief of the stone under the lamps, on / off | U | |
+| The light laid by the graphics card or by the canvas (a trial) | T | |
 | What collides (H again to hide it) | H | |
 | Cheat: the monk cannot be harmed (G again to stop) | G | |
 
@@ -70,7 +73,7 @@ H shows what collides over the picture: stone in red, platforms in yellow, ladde
 hurts in magenta, the line of the hills in cyan, the bodies and the reach of a blow; H again hides it.
 
 O opens the options, on the title or during a level (which it pauses): how loud the music and the
-sounds are, from 0 to 10, the blood, the difficulty, the hints, the screen, whether the best run of a level is shown, and a jukebox. RED is the game as it is; ASH is for
+sounds are, from 0 to 10, the blood, the difficulty, the hints, the screen, whether the best run of a level is shown, a jukebox, and the view. RED is the game as it is; ASH is for
 younger players: the blows throw grey ash and a few embers instead of blood, nothing stains the place
 or the bodies, and the end does not count the blood spilt. EASY is for them too: the hero takes half
 of every blow, and no time goes on the board. HINTS ON tells a beginner what to do, once in a run,
@@ -216,6 +219,47 @@ loses time. A light and not a figure: no one more on the screen, nothing that co
 takes no part in the game, and is seen in the dark. Poses are kept, not the keys pressed: what was
 seen is seen again whatever the dice of the game do. BEST RUN, in the options, hides it.
 
+VIEW, in the options, is FLAT (the game as it is) or RELIEF: the same game, its rules untouched, seen in depth
+(`src/render/relief.ts`, by the graphics card). B switches it at any time. The game draws its picture as always, but in
+layers (the room lit, the bats, the bodies, the water, the rain, the glow, what lies on the glass); the relief sets
+them in depth. Every pixel of the room knows its plane, found by painting the room step by step and comparing the
+steps (`PAINTED` in `src/render/scene.ts`): the wall at the back, filling what stands out of it with the wall beside;
+the decor that stands (pillars, altars, gargoyles) half way, a few slices thick; the ladders where their climber is;
+the stone in front, raised from the grid into blocks with their tops, undersides and sides (the picture folded round
+their edges), the rock hanging under the slabs with them, the hills and the platforms too. The sky lies far behind
+the openings in its own planes (the stars and the moon, the mountains, the town; out of doors the moon's sky, the
+rocks, the far graves). The view looks down a little, turns towards the hero and leans with his run; a finishing
+blow brings it closer in the depth; when the hero stands still a while it drifts round the room, as round a model.
+Dust hangs in the room and shines where the light falls. It is drawn three times finer than the game's picture, so
+that the art's pixels move smoothly. U brings out the relief of the painted stone under the lamps, flat or in relief
+alike (a normal map made from the painting, `src/render/bumps.ts`).
+
+In relief the light is that of the game, laid on the room, and more: a face that goes into the depth (a floor's top,
+a slab's underside, a block's side) is lit by the game's lamps where they are in the room, as it faces them; the bright of
+the painted stone stands out of it a little as the eye looks at it aslant; the dark under each body's feet lies on
+the floor round them. The tops of the floors are worn stone: seen from a little above, they mirror what is bright
+above them (a torch, a window, a lit wall), as the crypt's water mirrors the room.
+
+The relief shows the game's own picture, its colours and its light: what the game lays on as light (the haze of the
+lamps, the glow, the halos and glimmers drawn with the bodies, the shafts of the windows) is kept apart from what is
+there (`src/render/apart.ts`) and laid on in the room as the flat game lays it, added or with 'screen'. And its flat
+end is the flat game's very view (so narrow and far that every plane sits where the flat game draws it): going back
+to flat takes a little over a second and ends without a jump. A ladder stands before the wall: what its picture
+paints off its rails and rungs (its shadow) is not left on the wall behind it, which is repainted there from the
+nearest wall.
+
+Two little films, played while the game waits or slows, its rules untouched (`src/render/cinema.ts`). Coming into a
+level (not coming back to it after a death, nor in the demo): the whole level lit, as a model seen from above and
+aside, photographed as one photographs a model (sharp in a band where the hero is, softer above and below it), the
+sky seen only through its openings; then the view coming down to the hero, where the game begins, flat or in relief.
+A level too long to be seen whole (the cemetery) is shown by its height, the view travelling along it to the hero.
+The level is lit a screen at a time while it waits, and any key hurries the film. A finishing blow, in its slowness:
+the view turns round it in relief, flat or not, then comes back. A level won: the view draws back from the game to
+the model, lit as it is left, behind the time it was won in, and stays on it, swinging slowly, until the next level.
+
+In relief the snow falls in the room before the eye, as the near half of the rain does; a film fades both, the model
+being seen from afar.
+
 JUKEBOX, in the options, plays every tune of the game, each under the name of its place, and says at the foot
 of the screen which machines play it (the script of a tune says so itself). When the options close the place
 has its own tune again.
@@ -265,7 +309,7 @@ The rules of the work on the code (what goes where, the tests, the commits) are 
 |---|---|
 | `src/sim/` | The world, stepped 120 times a second, with no drawing: grid, movement, combat, the pursuers. Each step returns events (effects, sounds). |
 | `src/level/` | `tiled.ts` reads a Tiled map; `kinds.ts` is the registry of everything a level can ask for, and of every picture, sheet and effect. |
-| `src/render/` | Camera, the fixed backdrop painted from the grid and the objects, the light (`lighting.ts`, `shading.ts`), blood (`blood.ts`, `lens.ts`), the hero kept in sight in it (`sight.ts`), the sky and the storm (`sky.ts`, `storm.ts`), the words over the picture (`hud.ts`, `title.ts`), the title's own picture (`overture.ts`, `flames.ts`), the screens of the old machines (`tube.ts`), the lighter picture of a machine that struggles (`detail.ts`), the frame. |
+| `src/render/` | Camera, the fixed backdrop painted from the grid and the objects, the light (`lighting.ts`, `shading.ts`), blood (`blood.ts`, `lens.ts`), the hero kept in sight in it (`sight.ts`), the sky and the storm (`sky.ts`, `storm.ts`), the words over the picture (`hud.ts`, `title.ts`), the title's own picture (`overture.ts`, `flames.ts`), the screens of the old machines (`tube.ts`), the lighter picture of a machine that struggles (`detail.ts`), the light laid by the graphics card (`lightgl.ts`), the relief of the painted stone (`bumps.ts`), the game seen in depth (`relief.ts`), its light kept apart from its matter (`apart.ts`) and its little films (`cinema.ts`), the frame. |
 | `src/campaign.ts` | The run of the levels: the title, which level comes after a win, the end and its tally, the words on the way. |
 | `src/input.ts`, `src/touch.ts`, `src/audio.ts`, `src/loop.ts`, `src/main.ts` | Controls (keys and gamepad; the fingers on the glass, read as one more gamepad), sound, the main loop. |
 | `src/options.ts`, `src/pause.ts`, `src/hints.ts` | The options (and the jukebox among them), the menu of the pause, the hints for a beginner. |

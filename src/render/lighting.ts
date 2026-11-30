@@ -14,6 +14,10 @@ import { type Grid, TILE } from '../sim/grid';
 import { VIEW_H, VIEW_W } from './camera';
 import { ambientOf, flame, keyLight, leanOf, lightAt, moonlit, type RGB, shadowOf } from './shading';
 import { outdoors, outside, type Rect } from './scene';
+import { lightGL, lightMode } from './lightgl';
+
+/** For measuring: told when each step of the light is done (the bench of the experiment sets it). */
+export const probe: { mark?: (step: string) => void } = {};
 
 /** A lamp. A `cool` one (the moon, a flash) lights softly; the others (fire) burn past the colour of the stone close to them. */
 export interface Light { x: number; y: number; radius: number; strength: number; flicker: number; color: RGB; cool?: boolean }
@@ -182,6 +186,13 @@ export class LightSheet {
   private ambient: RGB = [255, 255, 255];
   private moon: RGB = [255, 255, 255];                       // the ambient light out of doors
   private readonly open: Rect[];                             // the places out of doors
+  private readonly stone: Uint8Array;                        // the stone of the grid, a byte a cell: for the graphics card
+  private readonly cols: number;
+  private readonly rows: number;
+  private base: HTMLCanvasElement | null = null;             // for the graphics card: the ambient light, its alpha cut by the deep shadows
+  private hazeGL = false;                                    // the light in the air of the last frame is the graphics card's
+  /** The relief of the painted room (bumps.ts), set by the stage: the graphics card brings it out under the lamps. */
+  normals: HTMLCanvasElement | null = null;
 
   constructor(level: Level) {
     this.segments = occluders(level.grid);
@@ -191,6 +202,9 @@ export class LightSheet {
     this.beamReach = this.beams.map(b => shaftReach(this.segments, b.x, b.y));
     this.wet = level.settings.rain || level.settings.water > 0;
     const grid = level.grid;
+    this.cols = grid.cols; this.rows = grid.rows;
+    this.stone = new Uint8Array(grid.cols * grid.rows);
+    for (let r = 0; r < grid.rows; r++) for (let c = 0; c < grid.cols; c++) if (grid.solidAt(c, r)) this.stone[r * grid.cols + c] = 255;
     this.edges = Object.assign(document.createElement('canvas'), { width: level.width, height: level.height });
     const e = this.edges.getContext('2d')!;
     for (let row = 1; row < grid.rows; row++) for (let c = 0; c < grid.cols; c++) {
@@ -293,6 +307,15 @@ export class LightSheet {
       cool.restore();
     });
 
+    probe.mark?.('maps');
+    // The experiment: the rest done by the graphics card, if it can.
+    const gpu = lightMode.gl ? lightGL(MARGIN, RES) : null;
+    if (gpu) {
+      try { this.drawGL(gpu, g, camX, camY, darkness, casters, make, toMap); return; }
+      catch (err) { console.warn('the light goes back to the canvas:', err); gpu.ok = false; }
+    }
+    this.hazeGL = false;
+
     // Both maps softened once, in place, through the scratch map: the penumbra of every shadow.
     const one = this.one.getContext('2d')!;
     const soften = (m: CanvasRenderingContext2D): void => {
@@ -330,6 +353,7 @@ export class LightSheet {
       q.restore();
     }
     q.filter = 'none';
+    probe.mark?.('lit');
 
     // The lamps of fire multiplied by themselves: as strong at the flame, but falling off much
     // faster, so that what goes past the colour of the stone stays close to the lamp.
@@ -342,6 +366,7 @@ export class LightSheet {
     const ak = this.air.getContext('2d')!;
     ak.clearRect(0, 0, w, h);
     ak.globalCompositeOperation = 'source-over'; ak.filter = soft(12 / RES); ak.drawImage(this.one, 0, 0); ak.filter = 'none';
+    probe.mark?.('air');
 
     // Close to a lamp of fire the stone is lit past its own colour: the picture as it was,
     // multiplied by the hot lamps, is laid on once more. It keeps the grain of the stone where a
@@ -388,10 +413,63 @@ export class LightSheet {
       g.drawImage(this.glint, 0, 0);
       g.restore();
     }
+    probe.mark?.('composite');
+  }
+
+  // The same light, the maps handed to the graphics card. The base is drawn here: the ambient light, the moon
+  // out of doors, and the deep shadow of each body cut out of its alpha (the card softens it).
+  private drawGL(gpu: NonNullable<ReturnType<typeof lightGL>>, g: CanvasRenderingContext2D, camX: number, camY: number, darkness: number, casters: readonly Caster[], make: () => HTMLCanvasElement, toMap: (m: CanvasRenderingContext2D) => void): void {
+    this.base ??= make();
+    const q = this.base.getContext('2d')!, w = this.base.width, h = this.base.height;
+    q.setTransform(1, 0, 0, 1, 0, 0);
+    q.globalCompositeOperation = 'source-over'; q.globalAlpha = 1; q.filter = 'none';
+    this.ambient = ambientOf(darkness);
+    q.fillStyle = `rgb(${this.ambient[0]},${this.ambient[1]},${this.ambient[2]})`; q.fillRect(0, 0, w, h);
+    this.moon = moonlit(darkness);
+    q.fillStyle = `rgb(${this.moon[0]},${this.moon[1]},${this.moon[2]})`;
+    for (const o of this.open) q.fillRect((o.x + MARGIN - camX) / RES, (o.y + MARGIN - camY) / RES, o.w / RES, o.h / RES);
+    q.globalCompositeOperation = 'destination-out';
+    toMap(q);
+    for (const c of detail.level > BARE ? casters : []) {
+      const lamp = keyLight(this.shown.filter(s => s.light !== c.own && inPolygon(s.poly, c.x, c.y)).map(s => s.light), c.x, c.y);
+      const s = lamp && shadowOf(lamp, c.x, c.y);
+      if (!lamp || !s) continue;
+      q.save();
+      project(q, lamp, c);
+      q.globalAlpha = s.alpha * DEEP;
+      c.draw(q);
+      q.restore();
+    }
+    probe.mark?.('base');
+    gpu.useGrid(this.stone, this.cols, this.rows);
+    gpu.compose({
+      picture: g.canvas, fire: this.map!, cool: this.cool!, base: this.base, camX, camY, margin: MARGIN, res: RES,
+      soft: SOFT, airSoft: 12 / RES, over: OVER, wash: WASH, coolWash: COOL_WASH, sheen: this.wet ? SHEEN_WET : SHEEN, wet: this.wet,
+      normals: this.normals, lamps: this.shown.map(s => s.light).filter(l => !l.cool),
+    });
+    g.save();
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalCompositeOperation = 'copy'; g.globalAlpha = 1; g.imageSmoothingEnabled = false;
+    g.drawImage(gpu.canvas, 0, 0, VIEW_W, VIEW_H, 0, 0, VIEW_W, VIEW_H);
+    g.restore();
+    this.hazeGL = true;
+    probe.mark?.('composite');
   }
 
   /** The light that hangs in the air round the lamps, laid over the finished picture. */
   haze(g: CanvasRenderingContext2D): void {
+    const gpu = this.hazeGL ? lightGL(MARGIN, RES) : null;
+    if (gpu) {
+      const [x, y, w, h] = gpu.airRect;
+      g.save();
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.imageSmoothingEnabled = true;
+      g.globalCompositeOperation = 'screen';
+      g.globalAlpha = HAZE;
+      g.drawImage(gpu.canvas, x, y, w, h, -MARGIN, -MARGIN, VIEW_W + MARGIN * 2, VIEW_H + MARGIN * 2);
+      g.restore();
+      return;
+    }
     if (!this.air) return;
     g.save();
     g.setTransform(1, 0, 0, 1, 0, 0);
@@ -401,6 +479,15 @@ export class LightSheet {
     g.drawImage(this.air, -MARGIN, -MARGIN, VIEW_W + MARGIN * 2, VIEW_H + MARGIN * 2);
     g.restore();
   }
+
+  /** The windows that throw a shaft of moonlight: the top-left corner of each. */
+  get windows(): readonly { x: number; y: number }[] { return this.beams; }
+
+  /** The lamps of the last frame, where they were (a flame where it swayed to). */
+  get lampsNow(): readonly Light[] { return this.shown.map(s => s.light); }
+
+  /** The ambient light of the last frame. */
+  get ambientNow(): RGB { return this.ambient; }
 
   /** The light at a point of the level, as of the last frame: its colour, and the lamp that gives most of it (`not` left aside). */
   sample(x: number, y: number, not: Light | null = null): { color: [number, number, number]; key: Light | null } {

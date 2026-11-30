@@ -190,13 +190,13 @@ export const OPTIONS_HINT = 'ARROWS CHOOSE AND CHANGE  O BACK';
  * squares, the blood red or ash, and how to work it under them.
  */
 export function drawOptions(g: CanvasRenderingContext2D, t: number, menu: OptionsMenu, musicOn: boolean): void {
-  const px = 150, pw = 340, ph = 64 + OPTION_LINES.length * 22, py = Math.round(222 - ph / 2);      // as tall as its lines, under the name
+  const ROW = 20, px = 150, pw = 340, ph = 64 + OPTION_LINES.length * ROW, py = Math.round(222 - ph / 2);      // as tall as its lines, under the name
   g.fillStyle = 'rgba(10,8,20,0.94)'; g.fillRect(px, py, pw, ph);
   g.strokeStyle = 'rgba(154,143,192,0.8)'; g.lineWidth = 2; g.strokeRect(px + 1, py + 1, pw - 2, ph - 2);
   centered(g, 'OPTIONS', py + 12, GOLD);
   const o = menu.options;
   OPTION_LINES.forEach((what, i) => {
-    const y = py + 36 + i * 22, here = i === menu.line;
+    const y = py + 36 + i * ROW, here = i === menu.line;
     if (here && blink(t * 2)) text(g, '>', px + 22, y, GOLD);
     text(g, what, px + 38, y, here ? GOLD : PALE);
     const vx = px + 150;
@@ -213,6 +213,7 @@ export function drawOptions(g: CanvasRenderingContext2D, t: number, menu: Option
     else if (what === 'HINTS') text(g, o.hints ? 'ON' : 'OFF', vx, y, o.hints ? PALE : DIM);
     else if (what === 'SCREEN') text(g, SCREEN_NAMES[o.screen], vx, y, o.screen === 'sharp' ? PALE : '#9fe0ff');
     else if (what === 'BEST RUN') text(g, o.rival ? 'SHOWN' : 'HIDDEN', vx, y, o.rival ? PALE : DIM);
+    else if (what === 'VIEW') text(g, o.view === 'relief' ? 'RELIEF' : 'FLAT', vx, y, o.view === 'relief' ? GOLD : PALE);
     else if (what === 'JUKEBOX') text(g, menu.playing?.title ?? '-', vx, y, here ? GOLD : PALE);
   });
   // At the foot: how to work the screen; on the line of the jukebox, the machines that play its tune (the tune's

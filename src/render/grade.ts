@@ -28,13 +28,13 @@ export class Grade {
   }
 
   /** The glow of what is bright, over the picture as it is. */
-  glow(g: CanvasRenderingContext2D): void {
+  glow(g: CanvasRenderingContext2D, from: HTMLCanvasElement = g.canvas): void {
     // brightness(b) then contrast(c): v * b, spread round 0.5 by c; nothing below the knee, half at white.
     const b = 0.5, c = 0.5 / (0.5 - KNEE * b);
     const k = this.bright.getContext('2d')!;
     k.imageSmoothingEnabled = true; k.imageSmoothingQuality = 'medium';
     k.filter = `brightness(${b}) contrast(${c.toFixed(3)})`;
-    k.drawImage(g.canvas, 0, 0, VIEW_W, VIEW_H, 0, 0, this.bright.width, this.bright.height);
+    k.drawImage(from, 0, 0, VIEW_W, VIEW_H, 0, 0, this.bright.width, this.bright.height);
     k.filter = 'none';
     const s = this.wide.getContext('2d')!;
     s.clearRect(0, 0, this.wide.width, this.wide.height);

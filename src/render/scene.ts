@@ -210,7 +210,10 @@ function paintArch(b: CanvasRenderingContext2D, o: LevelObject): void {
   b.fillStyle = '#2c2646'; b.fillRect(o.x - rad - 8, o.y, w + 16, 2);
 }
 
-export function paintBackdrop(level: Level, assets: Assets): HTMLCanvasElement {
+/** The steps of the painting of a room, for whoever wants it stopped after one (the relief): what each painted is known by comparing them. */
+export const PAINTED = { hung: 1, ground: 2, corners: 3, stone: 4, standing: 5 } as const;
+
+export function paintBackdrop(level: Level, assets: Assets, stop = 0): HTMLCanvasElement {
   const { grid } = level, W = level.width, H = level.height;
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
@@ -269,6 +272,7 @@ export function paintBackdrop(level: Level, assets: Assets): HTMLCanvasElement {
     }
   };
   decor('wall');
+  if (stop === PAINTED.hung) return canvas;
 
   // Out of doors the ground is earth: grass on top, then earth full of skulls, then the dark.
   const rect = (o: LevelObject) => ({ x: o.x, y: o.y, w: Number(o.props.width ?? 0), h: Number(o.props.height ?? 0) });
@@ -315,6 +319,7 @@ export function paintBackdrop(level: Level, assets: Assets): HTMLCanvasElement {
     b.drawImage(earth, 64 + (x % 64), 48, 1, 48, x, y - TILE, 1, 48);
   }
 
+  if (stop === PAINTED.ground) return canvas;
   // The corners where the wall meets the stone keep less of the light: a soft dark on the wall above
   // every floor, and under every slab, between the points of its rock. Only on the wall, not in the
   // openings on the sky, nor out of doors.
@@ -332,6 +337,7 @@ export function paintBackdrop(level: Level, assets: Assets): HTMLCanvasElement {
   }
   b.restore();
 
+  if (stop === PAINTED.corners) return canvas;
   // Masses of stone: a block texture where they face the air, the tileset's dark fill inside.
   for (let row = 0; row < grid.rows; row++) for (let c = 0; c < grid.cols; c++) {
     if (!grid.solidAt(c, row) || isSlab(grid, c, row) || (earth && out(c, row))) continue;
@@ -368,7 +374,9 @@ export function paintBackdrop(level: Level, assets: Assets): HTMLCanvasElement {
       }
     }
   }
+  if (stop === PAINTED.stone) return canvas;
   decor('back');
+  if (stop === PAINTED.standing) return canvas;
 
   // Ladders, drawn by hand in the colours of the pack, with their shadow on the wall.
   for (let row = 0; row < grid.rows; row++) for (let c = 0; c < grid.cols; c++) {
