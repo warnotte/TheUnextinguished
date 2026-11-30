@@ -15,10 +15,16 @@ export interface LightSpec { dx: number; dy: number; radius: number; strength: n
 const FIRE = [255, 138, 80] as const, CANDLE = [255, 165, 105] as const, MOON = [150, 172, 255] as const;
 const GLASS = [190, 205, 255] as const;      // the moon in the glass of a window: it shines, as a flame does
 
+/**
+ * How a piece of decor stands out of the wall, seen in relief: its section (round, square) and how far, in pixels; or,
+ * for a picture that is a scene, piece by piece: a box in the picture each, keeping only what is warm in it if asked.
+ */
+export type Relief = { profile: 'round' | 'square'; out: number } | { parts: readonly { at: readonly [number, number, number, number]; profile: 'round' | 'square'; out: number; warm?: boolean }[] };
+
 export type Kind =
-  | { role: 'decor'; plane: Plane; image: string; src: readonly [number, number, number, number]; anchor: readonly [number, number]; lights: readonly LightSpec[]; shaft: boolean; relief?: { profile: 'round' | 'square'; out: number } }     // relief: seen in relief, how it stands out of the wall (its section, how far in pixels)
+  | { role: 'decor'; plane: Plane; image: string; src: readonly [number, number, number, number]; anchor: readonly [number, number]; lights: readonly LightSpec[]; shaft: boolean; relief?: Relief }     // relief: seen in relief, how it stands out of the wall (its section, how far in pixels)
   | { role: 'decor'; plane: Plane; sheet: string; lights: readonly LightSpec[] }                 // a sheet played in a loop, placed by its pivot
-  | { role: 'decor'; plane: Plane; painter: 'chain-lantern' | 'arch' | 'breach' | 'outdoors' | 'masonry' | 'ruin-wall' | 'railing' | 'column' | 'ledge' | 'flock'; lights: readonly LightSpec[] }      // drawn by code; a chain lantern's lights hang from the end of its chain
+  | { role: 'decor'; plane: Plane; painter: 'chain-lantern' | 'arch' | 'breach' | 'outdoors' | 'masonry' | 'ruin-wall' | 'railing' | 'column' | 'ledge' | 'flock'; lights: readonly LightSpec[]; relief?: Relief }      // drawn by code; a chain lantern's lights hang from the end of its chain
   | { role: 'spawn'; actor: ActorKind }
   | { role: 'ember' }
   | { role: 'door' }
@@ -54,13 +60,13 @@ export const KINDS: Readonly<Record<string, Kind>> = {
   door: { role: 'door' },
 
   window: { role: 'decor', plane: 'wall', image: 'back', src: [0, 0, 160, 192], anchor: [80, 192], lights: [{ dx: 0, dy: -96, radius: 86, strength: 0.7, flicker: 0, color: MOON, cool: true }, { dx: 0, dy: -112, radius: 28, strength: 0.9, flicker: 0, color: GLASS }], shaft: true },
-  altar: { role: 'decor', plane: 'wall', image: 'back', src: [320, 0, 128, 192], anchor: [64, 192], lights: [{ dx: 0, dy: -48, radius: 58, strength: 0.75, flicker: 0.5, color: CANDLE }], shaft: false },
+  altar: { role: 'decor', plane: 'wall', image: 'back', src: [320, 0, 128, 192], anchor: [64, 192], lights: [{ dx: 0, dy: -48, radius: 58, strength: 0.75, flicker: 0.5, color: CANDLE }], shaft: false, relief: { parts: [{ at: [46, 132, 44, 46], profile: 'square', out: 10, warm: true }, { at: [58, 94, 20, 30], profile: 'round', out: 5, warm: true }, { at: [46, 110, 10, 24], profile: 'round', out: 4, warm: true }, { at: [80, 110, 10, 24], profile: 'round', out: 4, warm: true }, { at: [8, 114, 36, 64], profile: 'square', out: 7, warm: true }, { at: [92, 114, 36, 64], profile: 'square', out: 7, warm: true }, { at: [16, 132, 22, 56], profile: 'round', out: 6, warm: true }, { at: [0, 140, 12, 40], profile: 'round', out: 4, warm: true }, { at: [84, 148, 40, 44], profile: 'round', out: 4, warm: true }] } },
   gargoyle: { role: 'decor', plane: 'wall', image: 'back', src: [464, 0, 80, 192], anchor: [40, 192], lights: [], shaft: false, relief: { profile: 'round', out: 14 } },
   pillar: { role: 'decor', plane: 'wall', image: 'column', src: [0, 0, 114, 190], anchor: [57, 190], lights: [lantern(-19), lantern(36)], shaft: false, relief: { profile: 'round', out: 20 } },
   balustrade: { role: 'decor', plane: 'wall', image: 'tiles', src: [192, 92, 80, 52], anchor: [40, 52], lights: [{ dx: 31, dy: -46, radius: 38, strength: 0.6, flicker: 0.5, color: CANDLE }], shaft: false, relief: { profile: 'round', out: 8 } },
   torch: { role: 'decor', plane: 'back', sheet: 'torch', lights: [{ dx: 0, dy: -26, radius: 150, strength: 1, flicker: 1, color: FIRE }] },
   // An opening in the wall, on the sky: its foot on (x, y), `width` and `height` in its properties. The moon comes in.
-  arch: { role: 'decor', plane: 'wall', painter: 'arch', lights: [{ dx: 0, dy: -40, radius: 96, strength: 0.6, flicker: 0, color: MOON, cool: true }] },
+  arch: { role: 'decor', plane: 'wall', painter: 'arch', lights: [{ dx: 0, dy: -40, radius: 96, strength: 0.6, flicker: 0, color: MOON, cool: true }], relief: { profile: 'round', out: 8 } },
   // Out of doors: a place where there is no wall, only the sky (its point is the top left corner; width, height).
   outdoors: { role: 'decor', plane: 'wall', painter: 'outdoors', lights: [] },
   // Stone out of doors: the stone of the grid inside it is dressed as stone, not as earth (top left corner; width, height).
@@ -69,9 +75,9 @@ export const KINDS: Readonly<Record<string, Kind>> = {
   rock: { role: 'decor', plane: 'wall', painter: 'masonry', lights: [] },
   // A wall left standing out of doors, ragged at its top and its sides, from its bottom left corner (width, height;
   // `door` 1 for a doorway at its foot, `windows` for so many arched openings on the sky).
-  'ruin-wall': { role: 'decor', plane: 'wall', painter: 'ruin-wall', lights: [] },
+  'ruin-wall': { role: 'decor', plane: 'wall', painter: 'ruin-wall', lights: [], relief: { profile: 'square', out: 8 } },
   // An iron railing, spears on top, from its bottom left corner (width, height).
-  railing: { role: 'decor', plane: 'wall', painter: 'railing', lights: [] },
+  railing: { role: 'decor', plane: 'wall', painter: 'railing', lights: [], relief: { profile: 'round', out: 4 } },
   // A column of the cemetery, two tiles wide, standing on the ground: its point is its bottom left corner on the
   // top of the ground, `height` the tiles it rises above it. The stone of the grid under it is its body.
   column: { role: 'decor', plane: 'back', painter: 'column', lights: [] },
@@ -82,21 +88,21 @@ export const KINDS: Readonly<Record<string, Kind>> = {
   // hero comes near or the thunder rolls. Only seen, never felt.
   flock: { role: 'decor', plane: 'front', painter: 'flock', lights: [] },
   // The cemetery (ansimuz, public domain): its trees, its stones, its statue, its bushes, its mounds.
-  tree: { role: 'decor', plane: 'wall', image: 'cemetery/tree-1', src: [0, 0, 166, 117], anchor: [72, 117], lights: [], shaft: false },
-  'mossy-tree': { role: 'decor', plane: 'wall', image: 'cemetery/tree-2', src: [0, 0, 166, 117], anchor: [72, 117], lights: [], shaft: false },
-  'great-tree': { role: 'decor', plane: 'wall', image: 'cemetery/tree-3', src: [0, 0, 176, 171], anchor: [78, 171], lights: [], shaft: false },
-  reaper: { role: 'decor', plane: 'wall', image: 'cemetery/statue', src: [0, 0, 63, 75], anchor: [31, 75], lights: [], shaft: false },
-  'headstone-1': { role: 'decor', plane: 'wall', image: 'cemetery/stone-1', src: [0, 0, 27, 39], anchor: [13, 39], lights: [], shaft: false },
-  'headstone-2': { role: 'decor', plane: 'wall', image: 'cemetery/stone-2', src: [0, 0, 27, 40], anchor: [13, 40], lights: [], shaft: false },
-  'headstone-3': { role: 'decor', plane: 'wall', image: 'cemetery/stone-3', src: [0, 0, 27, 33], anchor: [13, 33], lights: [], shaft: false },
-  'headstone-4': { role: 'decor', plane: 'wall', image: 'cemetery/stone-4', src: [0, 0, 19, 38], anchor: [9, 38], lights: [], shaft: false },
-  bush: { role: 'decor', plane: 'wall', image: 'cemetery/bush-large', src: [0, 0, 76, 65], anchor: [38, 65], lights: [], shaft: false },
+  tree: { role: 'decor', plane: 'wall', image: 'cemetery/tree-1', src: [0, 0, 166, 117], anchor: [72, 117], lights: [], shaft: false, relief: { profile: 'round', out: 10 } },
+  'mossy-tree': { role: 'decor', plane: 'wall', image: 'cemetery/tree-2', src: [0, 0, 166, 117], anchor: [72, 117], lights: [], shaft: false, relief: { profile: 'round', out: 10 } },
+  'great-tree': { role: 'decor', plane: 'wall', image: 'cemetery/tree-3', src: [0, 0, 176, 171], anchor: [78, 171], lights: [], shaft: false, relief: { profile: 'round', out: 12 } },
+  reaper: { role: 'decor', plane: 'wall', image: 'cemetery/statue', src: [0, 0, 63, 75], anchor: [31, 75], lights: [], shaft: false, relief: { profile: 'round', out: 12 } },
+  'headstone-1': { role: 'decor', plane: 'wall', image: 'cemetery/stone-1', src: [0, 0, 27, 39], anchor: [13, 39], lights: [], shaft: false, relief: { profile: 'square', out: 6 } },
+  'headstone-2': { role: 'decor', plane: 'wall', image: 'cemetery/stone-2', src: [0, 0, 27, 40], anchor: [13, 40], lights: [], shaft: false, relief: { profile: 'square', out: 6 } },
+  'headstone-3': { role: 'decor', plane: 'wall', image: 'cemetery/stone-3', src: [0, 0, 27, 33], anchor: [13, 33], lights: [], shaft: false, relief: { profile: 'square', out: 6 } },
+  'headstone-4': { role: 'decor', plane: 'wall', image: 'cemetery/stone-4', src: [0, 0, 19, 38], anchor: [9, 38], lights: [], shaft: false, relief: { profile: 'square', out: 6 } },
+  bush: { role: 'decor', plane: 'wall', image: 'cemetery/bush-large', src: [0, 0, 76, 65], anchor: [38, 65], lights: [], shaft: false, relief: { profile: 'round', out: 8 } },
   shrub: { role: 'decor', plane: 'front', image: 'cemetery/bush-small', src: [0, 0, 34, 29], anchor: [17, 29], lights: [], shaft: false },
   mound: { role: 'decor', plane: 'wall', image: 'cemetery/tiles', src: [278, 71, 148, 73], anchor: [74, 73], lights: [], shaft: false },
   knoll: { role: 'decor', plane: 'wall', image: 'cemetery/tiles', src: [304, 16, 96, 48], anchor: [48, 48], lights: [], shaft: false },
   ruin: { role: 'decor', plane: 'back', image: 'cemetery/tiles', src: [224, 48, 32, 96], anchor: [16, 64], lights: [], shaft: false },     // its base sunk into the ground, as the pack sets it
-  breach: { role: 'decor', plane: 'wall', painter: 'breach', lights: [{ dx: 0, dy: 40, radius: 120, strength: 0.55, flicker: 0, color: MOON, cool: true }] },
-  'chain-lantern': { role: 'decor', plane: 'wall', painter: 'chain-lantern', lights: [{ dx: 0, dy: 6, radius: 62, strength: 0.8, flicker: 0.6, color: CANDLE }] },
+  breach: { role: 'decor', plane: 'wall', painter: 'breach', lights: [{ dx: 0, dy: 40, radius: 120, strength: 0.55, flicker: 0, color: MOON, cool: true }], relief: { profile: 'round', out: 8 } },
+  'chain-lantern': { role: 'decor', plane: 'wall', painter: 'chain-lantern', lights: [{ dx: 0, dy: 6, radius: 62, strength: 0.8, flicker: 0.6, color: CANDLE }], relief: { profile: 'round', out: 5 } },
 };
 
 export const KIND_NAMES: ReadonlySet<string> = new Set(Object.keys(KINDS));

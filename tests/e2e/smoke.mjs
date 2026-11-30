@@ -726,6 +726,71 @@ check('the next level ends the film of leaving', await game(() => !__game.film?.
   await direct.close();
 }
 
+// In relief, what is painted in front of a thing is not printed on it (a ladder on a window's stone surround, on a
+// gargoyle): each surface reads its own picture. The flooded crypt, the bodies left out, the view turned one way then
+// the other: where decor standing out (or a window's surround) shows behind a ladder, it looks like the same surface
+// beside the ladder. Before each surface had its own picture, 30 % of such spots did not; now 3 %.
+{
+  const turned = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  await turned.goto(pathToFileURL('index.html').href + '?level=4');
+  await turned.waitForFunction(() => window.__game && __game.stage, null, { timeout: 15000 });
+  await turned.evaluate(() => { __game.settings.hints = false; __game.relief(true); __game.world.invincible = true; });
+  await turned.keyboard.press('KeyC');
+  await turned.waitForTimeout(3500);
+  const seen = await turned.evaluate(async () => {
+    const st = __game.stage, relief = __game.relief(true), W = st.planes.width, H = st.planes.height;
+    const draw = relief.draw.bind(relief);
+    relief.draw = (...a) => { for (const name of ['bodies', 'air', 'shine']) { const c = relief.layers[name]; c.getContext('2d').clearRect(0, 0, c.width, c.height); } return draw(...a); };
+    const planes = st.planes.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, W, H).data;
+    const depths = st.depths.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, W, H).data;
+    const rims = st.windows.map(w => [w.x + 48, w.y + 54, w.x + 94, w.y + 140, w.x + 56, w.y + 62, w.x + 86, w.y + 132]);
+    const inRim = (x, y) => rims.some(([a, b, c, d, e, f, g, h]) => x >= a && x < c && y >= b && y < d && !(x >= e && x < g && y >= f && y < h));
+    const zOf = (x, y) => { const depth = depths[(y * W + x) * 4] / 8; return depth >= 2 ? -56 + depth : inRim(x, y) ? -56 + 16.4 : null; };
+    const free = (x, y) => x >= 0 && x < W && planes[(y * W + x) * 4] !== 3 && planes[(y * W + x) * 4] !== 4;
+    const ladders = []; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (planes[(y * W + x) * 4] === 3) ladders.push([x, y]);
+    const differ = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
+    let spots = 0, unlike = 0;
+    for (const yaw of [0.32, -0.32]) {
+      const cam = st.camera, fov = 36 * Math.PI / 180, dist = 180 / Math.tan(fov / 2), pitch = 0.08, aim = [cam.x + 320, -(cam.y + 180), 0];
+      __game.direct({ aim, dist, fov, yaw, pitch });
+      for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame);
+      await new Promise(done => setTimeout(done, 0));
+      const deep = [...document.querySelectorAll('#tube canvas')].find(k => k.id === '' && k.style.display === 'block');
+      const k = Object.assign(document.createElement('canvas'), { width: 1920, height: 1080 }).getContext('2d', { willReadFrequently: true });
+      k.drawImage(deep, 0, 0);
+      const px = k.getImageData(0, 0, 1920, 1080).data;
+      const eye = [aim[0] + Math.sin(yaw) * dist * Math.cos(pitch), aim[1] + Math.sin(pitch) * dist, Math.cos(yaw) * dist * Math.cos(pitch)], f = 1 / Math.tan(fov / 2);
+      const unit = v => { const l = Math.hypot(...v); return v.map(q => q / l); }, cross = (p, q) => [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]], dot = (p, q) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
+      const back = unit([eye[0] - aim[0], eye[1] - aim[1], eye[2] - aim[2]]), side = unit(cross([0, 1, 0], back)), up = cross(back, side);
+      const at = (x, y, z) => { const v = [x - eye[0], -y - eye[1], z - eye[2]], far = -dot(v, back); return [Math.floor((dot(v, side) * f / (16 / 9) / far * 0.5 + 0.5) * 1920), Math.floor((1 - (dot(v, up) * f / far * 0.5 + 0.5)) * 1080)]; };
+      const real = new Uint8Array(1920 * 1080);
+      for (const [x, y] of ladders) for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { const [sx, sy] = at(x + dx, y + dy, 4); for (let j = -4; j <= 4; j++) for (let i = -4; i <= 4; i++) { const u = sx + i, v = sy + j; if (u >= 0 && v >= 0 && u < 1920 && v < 1080) real[v * 1920 + u] = 1; } }
+      const colour = (x, y, z) => { const [sx, sy] = at(x + 0.5, y + 0.5, z); if (sx < 0 || sy < 0 || sx >= 1920 || sy >= 1080 || real[sy * 1920 + sx]) return null; const i = (sy * 1920 + sx) * 4; return [px[i], px[i + 1], px[i + 2]]; };
+      for (const [x, y] of ladders) {
+        const z = zOf(x, y);
+        if (z === null) continue;
+        const c = colour(x, y, z);
+        if (!c) continue;
+        let near = null, far = null;
+        for (let d = 1; d <= 8 && !near; d++) for (const s of [-1, 1]) {
+          const nx = x + s * d;
+          if (!free(nx, y) || zOf(nx, y) === null || !free(nx + s * 2, y) || zOf(nx + s * 2, y) === null) continue;
+          near = colour(nx, y, zOf(nx, y)); far = colour(nx + s * 2, y, zOf(nx + s * 2, y));
+          if (near && far) break;
+          near = null;
+        }
+        if (!near || !far) continue;
+        spots++;
+        if (differ(c, near) > Math.max(90, 3 * differ(near, far))) unlike++;
+      }
+    }
+    __game.direct(null);
+    return { spots, unlike };
+  });
+  check('in relief what is painted in front of a thing is not printed on it', seen.spots > 100 && seen.unlike / seen.spots < 0.1, JSON.stringify(seen));
+  await turned.close();
+}
+
 check('no error in the console, no file missing', errors.length === 0, errors.join(' | '));
 console.log(results.every(Boolean) ? `ALL ${results.length} CHECKS PASS` : `${results.filter(v => !v).length} of ${results.length} CHECKS FAIL`);
 await browser.close();

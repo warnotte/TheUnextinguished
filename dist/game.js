@@ -1719,7 +1719,7 @@
   }
 
   // src/version.ts
-  var VERSION = true ? "V42" : "DEV";
+  var VERSION = true ? "V43" : "DEV";
 
   // src/render/title.ts
   var FIRE = ["#fff3c4", "#ffc93c", "#ff8a2a", "#e0401c"];
@@ -3189,6 +3189,7 @@ void main() {
   var RAIN_NEAR = 44;
   var VIEW = { down: 0.13, towards: 0.09, lean: 0.11 };
   var FINE = 3;
+  var LEDGE = 24;
   var AS_WALL = 2;
   var AS_STONE = -1;
   var AS_STANDING = -2;
@@ -3197,7 +3198,7 @@ void main() {
   var AS_OUT = -5;
   var OUT = { shells: 10, apart: 2 };
   var THICK = { [AS_STANDING]: { slices: 7, apart: 2 }, [AS_STONE]: { slices: 7, apart: 3 } };
-  var PLANE_FACES = 1 + THICK[AS_STANDING].slices + 1 + THICK[AS_STONE].slices + OUT.shells;
+  var PLANE_FACES = 1 + THICK[AS_STANDING].slices + 1 + THICK[AS_STONE].slices;
   var VERTEX2 = `
 attribute vec3 a_pos; attribute vec2 a_at; attribute float a_shade; attribute vec2 a_fold;
 uniform mat4 u_vp;
@@ -3228,19 +3229,40 @@ uniform vec2 u_room;
 varying vec2 v_at; varying float v_shade; varying vec2 v_fold; varying float v_depth;
 varying vec3 v_pos;
 #define LAMPS 16
+uniform int u_lamps;           // how many of them there are this picture
 uniform vec4 u_lamp[LAMPS];    // where each of the game's lamps is in the room (x, y, z) and how far it reaches
 uniform vec3 u_glow[LAMPS];    // its colour, as strong as it is
+uniform sampler2D u_shadow;    // the decor's shadow on the wall, a texel a pixel of the room, from u_origin, u_shsize of them
+uniform vec2 u_origin; uniform vec2 u_shsize;
+uniform sampler2D u_ownWall, u_ownHung, u_ownStone, u_ownStanding;     // each depth's own picture (src/render/frame.ts, own)
+uniform float u_owned;         // 1 when they are given
 uniform sampler2D u_depths;    // how far each pixel of the room's decor stands out of the wall (an eighth of a pixel a step)
 float outAt(vec2 p) { return texture2D(u_depths, (p + 0.5) / u_room).r * 255.0 / 8.0; }
+// The light that multiplies the colours at a spot of the room: round it, how the game's lit picture changes as the room
+// as painted changes (a slope: the wash the game lays on near a lamp, added, is left out of it). Where the painted room
+// hardly changes round the spot, its ratio, softened. From the game's view, or the whole level lit while it is a model.
+vec3 lightAt(vec2 p, bool whole) {
+  vec3 sp = vec3(0.0), sl = vec3(0.0), spp = vec3(0.0), spl = vec3(0.0);
+  for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) {
+    vec2 s = floor(p) + vec2(float(i), float(j)) * 2.0 + 0.5, uv = (s - u_cam) / vec2(${VIEW_W.toFixed(1)}, ${VIEW_H.toFixed(1)});
+    vec3 here = texture2D(u_painted, s / u_room).rgb;
+    vec3 lit = whole ? texture2D(u_whole, clamp(s / u_room, 0.0, 1.0)).rgb : (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) ? here * u_ambient : texture2D(u_tex, uv).rgb;
+    sp += here; sl += lit; spp += here * here; spl += here * lit;
+  }
+  vec3 mp = sp / 25.0, ml = sl / 25.0, spread = spp / 25.0 - mp * mp, slope = (spl / 25.0 - mp * ml) / max(spread, vec3(0.00001));
+  return clamp(mix((ml + 0.1) / (mp + 0.1), slope, smoothstep(0.0003, 0.0015, spread)), 0.0, 3.0);
+}
 // How much light a face takes from the lamps, as it faces them: a lamp counts as much as it is near and faced.
+uniform float u_fade[16];      // how much each of the sixteen nearest lamps counts for the faces (the last ones fading)
 float faced(vec3 n) {
   float sum = 0.12;
-  for (int i = 0; i < LAMPS; i++) {
+  for (int i = 0; i < 16; i++) {
+    if (i >= u_lamps) break;
     float r = u_lamp[i].w;
     if (r <= 0.0) continue;
     vec3 d = u_lamp[i].xyz - v_pos;
     float q = clamp(1.0 - dot(d, d) / (r * r), 0.0, 1.0);
-    sum += dot(u_glow[i], vec3(0.33)) * q * q * max(dot(n, normalize(d)), 0.0);
+    sum += u_fade[i] * dot(u_glow[i], vec3(0.33)) * q * q * max(dot(n, normalize(d)), 0.0);
   }
   return sum;
 }
@@ -3257,65 +3279,54 @@ void main() {
     return;
   }
   float plane = floor(texture2D(u_ladders, (floor(at) + 0.5) / u_room).r * 255.0 + 0.5);
+  float ownOf = 0.0;             // whose own picture this surface reads: 1 the wall, 2 the hung decor, 3 the stone, 4 the standing decor
   float shadow = 0.0;            // how much the decor's shadow darkens this point of the wall
   if (shade < -4.5) {
     // A shell of the decor: it keeps what stands out of the wall this far, lit as its surface slopes there.
     vec2 q = floor(at);
     if (outAt(q) < (-shade - 5.0) * 100.0) discard;
+    ownOf = 2.0;
     vec3 slope = normalize(vec3(outAt(q - vec2(1.0, 0.0)) - outAt(q + vec2(1.0, 0.0)), outAt(q + vec2(0.0, 1.0)) - outAt(q - vec2(0.0, 1.0)), 1.6));
-    shade = mix(1.0, clamp(faced(slope) / faced(vec3(0.0, 0.0, 1.0)), 0.4, 1.7), min(1.0, u_deep * 1.25));
+    shade = mix(1.0, clamp(faced(slope) / faced(vec3(0.0, 0.0, 1.0)), 0.45, 1.3), min(1.0, u_deep * 1.25));
   }
   else if (shade < 0.0) {
     if (abs(plane + shade) > 0.5) discard;
     // A slice of the stone behind the first: not the top rows of the stone, which would stand up above the floor's top.
     if (plane < 1.5 && -v_shade - plane > 0.01 && abs(texture2D(u_ladders, (floor(at) + vec2(0.0, -5.0) + 0.5) / u_room).r * 255.0 - 1.0) > 0.5) discard;
     shade = 1.0 - 0.55 * (-v_shade - plane) / 0.4;
+    ownOf = plane < 1.5 ? 3.0 : plane < 2.5 ? 4.0 : 0.0;
   }
   else if (shade > 1.5) {
     // Where the room is open, the wall is not: the sky far behind shows through.
     if (u_open > 0.5 && texture2D(u_holes, (floor(at) + 0.5) / u_room).a > 0.5) discard;
-    // Where something stands out of the wall, the wall behind it is the wall nearest to it: beside it, above or below
-    // (behind a rung, the wall between two rungs).
-    if (plane > 0.5) {
-      for (int i = 1; i <= 48; i++) {
-        float d = float(i);
-        if (texture2D(u_ladders, (floor(at) + vec2(-d, 0.0) + 0.5) / u_room).r < 0.002) { at.x -= d; break; }
-        if (texture2D(u_ladders, (floor(at) + vec2(d, 0.0) + 0.5) / u_room).r < 0.002) { at.x += d; break; }
-        if (texture2D(u_ladders, (floor(at) + vec2(0.0, -d) + 0.5) / u_room).r < 0.002) { at.y -= d; break; }
-        if (texture2D(u_ladders, (floor(at) + vec2(0.0, d) + 0.5) / u_room).r < 0.002) { at.y += d; break; }
-      }
+    // Where something stands in front of the wall (or out of it), the wall behind it is the wall's own picture.
+    if (plane > 0.5 || outAt(floor(at)) >= 2.0) {
+      ownOf = 1.0;
+      // Its own picture says where there is no wall: an opening a ladder or a stone stands before shows the sky behind.
+      if (u_owned > 0.5 && texture2D(u_ownWall, (floor(at) + 0.5) / u_room).a < 0.5) discard;
     }
     shade = 1.0;
-    // The decor's shadows on the wall. Every lamp that lights this point is asked: from the point towards the lamp, the
-    // light rises from the wall to the lamp; what stands out of the wall higher than the light there is in its way
-    // (the nearer, the darker). The point keeps the share of its light that reaches it; a little comes from all round.
-    if (u_deep > 0.0 && outAt(floor(v_at)) < 1.0) {
-      float got = 0.12, would = 0.12;
-      for (int i = 0; i < LAMPS; i++) {
-        float r = u_lamp[i].w;
-        if (r <= 0.0) continue;
-        vec3 d = u_lamp[i].xyz - v_pos;
-        float q = clamp(1.0 - dot(d, d) / (r * r), 0.0, 1.0), lit = dot(u_glow[i], vec3(0.33)) * q * q;
-        if (lit < 0.004) continue;
-        vec2 to = vec2(d.x, -d.y);
-        float far = length(to), seen = 1.0;
-        vec2 way = to / max(far, 0.001);
-        for (int k = 1; k <= 12; k++) {
-          float t = float(k) * 4.0;
-          if (t > far) break;
-          if (outAt(floor(v_at + way * t)) > 1.0 + t * max(d.z, 4.0) / far) { seen = t / 52.0; break; }
-        }
-        would += lit; got += lit * seen;
-      }
-      shadow = (1.0 - got / would) * 0.85 * min(1.0, u_deep * 1.25);
-    }
+    // The decor's shadow here, as the shadow pass found it (only round what is seen; none beyond).
+    if (u_deep > 0.0) { vec2 sh = (floor(v_at) - u_origin + 0.5) / u_shsize; if (sh.x > 0.0 && sh.y > 0.0 && sh.x < 1.0 && sh.y < 1.0) shadow = texture2D(u_shadow, sh).r; }
   }
+  // A window's surround reads the decor hung on the wall; the stone's faces, the stone.
+  else if (shade > 1.2) { shade = 1.0; ownOf = 2.0; }
+  else ownOf = 3.0;
   float l = length(v_fold);
   // A top is laid in courses of flagstones, seven pixels deep: each reads the heart of its stone's picture (below
   // its bumps, above its ragged underside) and is set aside from the course before, where the stone goes on. The
   // other faces fold the picture to and fro.
-  bool top = v_fold.y > 0.0 && abs(v_fold.x) < 0.01;
-  if (top) {
+  bool top = v_fold.y > 0.0 && abs(v_fold.x) < 0.01 && abs(v_shade - 1.25) > 0.01;
+  // A top whose surface is grass (green at its top row) is grass, not flagstones: its blades, in short courses set aside by chance.
+  vec3 surface = texture2D(u_painted, (floor(at) + vec2(0.0, 1.0) + 0.5) / u_room).rgb;
+  bool grass = top && surface.g > surface.r * 1.15 && surface.g > surface.b * 1.15;
+  if (grass) {
+    float course = floor(v_depth / 3.0), x = floor(at.x + fract(sin(course * 12.9898) * 43758.5453) * 16.0), y = floor(at.y);
+    // The ground's top at that column, near the spot (above it the sky, clear in the room as painted); the blades under it.
+    for (int k = -6; k <= 6; k++) if (texture2D(u_painted, (vec2(x, floor(at.y) + float(k)) + 0.5) / u_room).a > 0.5) { y = floor(at.y) + float(k); break; }
+    at = vec2(x, y + 1.0 + mod(course, 2.0));
+  }
+  else if (top) {
     // At half the slab's scale, so that the flagstones are of a size with the bricks of the wall.
     at.x = floor(at.x / 16.0) * 16.0 + mod(at.x * u_floor.x, 16.0);
     at.y += 2.0 + mod(v_depth, u_floor.y) * 5.0 / u_floor.y;      // a course ten pixels deep: seen from so low, it looks about as deep as a stone is wide
@@ -3342,8 +3353,22 @@ void main() {
     vec2 r = at / u_room;
     c = (r.x < 0.0 || r.y < 0.0 || r.x > 1.0 || r.y > 1.0) ? vec3(0.0) : texture2D(u_painted, r).rgb * u_ambient;
   } else c = texture2D(u_tex, uv).rgb;
+  // What this surface's own picture holds that the room as painted does not (what stood in front of it is not in it):
+  // brought in, lit as the game lit this spot.
+  vec3 wholeMore = vec3(0.0);
+  if (u_owned > 0.5 && ownOf > 0.5) {
+    vec2 r = (floor(at) + 0.5) / u_room;
+    // A stone's face whose own picture holds nothing there (a ledge painted with the decor that stands) reads the decor that stands.
+    if (ownOf > 2.5 && ownOf < 3.5 && texture2D(u_ownStone, r).a < 0.5) ownOf = 4.0;
+    vec3 mine = ownOf < 1.5 ? texture2D(u_ownWall, r).rgb : ownOf < 2.5 ? texture2D(u_ownHung, r).rgb : ownOf < 3.5 ? texture2D(u_ownStone, r).rgb : texture2D(u_ownStanding, r).rgb;
+    vec3 d = mine - texture2D(u_painted, r).rgb;
+    if (dot(abs(d), vec3(1.0)) > 0.01) {
+      c = max(c + d * lightAt(at, false), 0.0);
+      if (u_live < 1.0) wholeMore = d * lightAt(at, true);
+    }
+  }
   c *= 1.0 - shadow;
-  if (u_live < 1.0) c = mix(texture2D(u_whole, clamp(at / u_room, 0.0, 1.0)).rgb, c, u_live);
+  if (u_live < 1.0) c = mix(max(texture2D(u_whole, clamp(at / u_room, 0.0, 1.0)).rgb + wholeMore, 0.0), c, u_live);
   vec3 sheen = vec3(0.0);
   // Where a floor meets the wall, the light gathers less: a face that goes into the depth darkens towards the wall.
   if (length(v_fold) > 0.0) {
@@ -3354,10 +3379,10 @@ void main() {
     // Where a floor meets the wall, the light gathers less.
     c *= mix(1.0, 0.5, smoothstep(0.5, 1.0, v_depth / ${(FRONT - WALL).toFixed(1)}));
     // A joint between two courses of flagstones.
-    if (top) c *= 1.0 - u_floor.z * step(mod(v_depth, u_floor.y), 1.2);
+    if (top && !grass) c *= 1.0 - u_floor.z * step(mod(v_depth, u_floor.y), 1.2);
     // The top of a floor, worn smooth: it mirrors the wall above it (near the wall what is just above the floor, near
     // the eye what is higher), the more as that is bright; a little shaken, as stone is not glass.
-    if (n.y > 0.5 && u_live > 0.5) {
+    if (n.y > 0.5 && u_live > 0.5 && !grass) {
       vec2 seen = vec2(v_at.x + sin(v_at.x * 0.9 + v_depth * 0.7) * 0.8, v_at.y - 2.0 - (${(FRONT - WALL).toFixed(1)} - v_depth) * 1.3);
       vec2 m = (seen - u_cam) / vec2(${VIEW_W.toFixed(1)}, ${VIEW_H.toFixed(1)});
       if (m.x > 0.0 && m.y > 0.0 && m.x < 1.0 && m.y < 1.0) {
@@ -3412,6 +3437,45 @@ void main() {
   float l = dot(c, vec3(0.3, 0.59, 0.11));
   gl_FragColor = vec4(max(mix(vec3(l), c, 1.0 + 0.3 * u_amount), 0.0), 1.0);
 }`;
+  var SHADOW_FRAGMENT = `
+precision highp float;
+uniform sampler2D u_depths; uniform vec2 u_room; uniform vec2 u_origin; uniform float u_deep; uniform int u_lamps;
+#define LAMPS 16
+uniform vec4 u_lamp[LAMPS]; uniform vec3 u_glow[LAMPS];
+float outAt(vec2 p) { return texture2D(u_depths, (p + 0.5) / u_room).r * 255.0 / 8.0; }
+void main() {
+  vec2 p = u_origin + floor(gl_FragCoord.xy) + 0.5;
+  vec3 v_pos = vec3(p.x, -p.y, ${WALL.toFixed(1)});
+  float shadow = 0.0;
+    // The decor's shadows on the wall. Every lamp that lights this point is asked: from the point towards the lamp, the
+    // light rises from the wall to the lamp; what stands out of the wall higher than the light there is in its way
+    // (the nearer, the darker). The point keeps the share of its light that reaches it; a little comes from all round.
+    // Only near decor that stands out (the depth map's green says where, within 54 px): elsewhere no shadow can fall.
+    if (u_deep > 0.0 && outAt(floor(p)) < 1.0 && texture2D(u_depths, (floor(p) + 0.5) / u_room).g > 0.5) {
+      float got = 0.12, would = 0.12;
+      for (int i = 0; i < LAMPS; i++) {
+        if (i >= u_lamps) break;
+        float r = u_lamp[i].w;
+        if (r <= 0.0) continue;
+        vec3 d = u_lamp[i].xyz - v_pos;
+        float q = clamp(1.0 - dot(d, d) / (r * r), 0.0, 1.0), lit = dot(u_glow[i], vec3(0.33)) * q * q;
+        if (lit < 0.004) continue;
+        vec2 to = vec2(d.x, -d.y);
+        float far = length(to), seen = 1.0;
+        vec2 way = to / max(far, 0.001);
+        // A lamp that lights this point hardly at all is not asked: its shadow fades out below that, without a jump.
+        float asked = smoothstep(0.008, 0.03, lit);
+        if (asked > 0.0) for (int k = 1; k <= 8; k++) {
+          float t = float(k) * 6.0;
+          if (t > far) break;
+          if (outAt(floor(p + way * t)) > 1.0 + t * max(d.z, 4.0) / far) { seen = mix(1.0, t / 54.0, asked); break; }
+        }
+        would += lit; got += lit * seen;
+      }
+      shadow = (1.0 - got / would) * 0.85 * min(1.0, u_deep * 1.25);
+    }
+  gl_FragColor = vec4(shadow, 0.0, 0.0, 1.0);
+}`;
   var DUST = 260;
   function perspective(fov, aspect, near, far) {
     const f = 1 / Math.tan(fov / 2), r = 1 / (near - far);
@@ -3433,7 +3497,25 @@ void main() {
     for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) o[c * 4 + r] += a[k * 4 + r] * b[c * 4 + k];
     return o;
   }
+  var NICHE_FACE = 1.25;
   var NICHE = { glass: [56, 62, 86, 132], rim: 8 };
+  function shells(depths, W, H) {
+    const out = [], S = 32;
+    for (let ty = 0; ty < H; ty += S) for (let tx = 0; tx < W; tx += S) {
+      let any = false;
+      for (let y = ty; y < Math.min(H, ty + S) && !any; y++) for (let x = tx; x < Math.min(W, tx + S); x++) if (depths[(y * W + x) * 4] > 0) {
+        any = true;
+        break;
+      }
+      if (!any) continue;
+      const x0 = tx, x1 = Math.min(W, tx + S), y0 = ty, y1 = Math.min(H, ty + S);
+      for (let j = 1; j <= OUT.shells; j++) {
+        const z = WALL + j * OUT.apart, shade = AS_OUT - j * OUT.apart / 100, c = [[x0, -y1, z], [x1, -y1, z], [x1, -y0, z], [x0, -y0, z]], a = [[x0, y1], [x1, y1], [x1, y0], [x0, y0]];
+        for (const i of [0, 1, 2, 0, 2, 3]) out.push(c[i][0], c[i][1], c[i][2], a[i][0], a[i][1], shade, 0, 0);
+      }
+    }
+    return out;
+  }
   function blocks(grid, water = 0, windows = []) {
     const out = [];
     const face = (corners, at, shade, fold = [0, 0]) => {
@@ -3444,12 +3526,12 @@ void main() {
     for (const w of windows) {
       const ix0 = w.x + NICHE.glass[0], iy0 = w.y + NICHE.glass[1], ix1 = w.x + NICHE.glass[2], iy1 = w.y + NICHE.glass[3];
       const ox0 = ix0 - NICHE.rim, oy0 = iy0 - NICHE.rim, ox1 = ix1 + NICHE.rim, oy1 = iy1 + NICHE.rim;
-      const front = (x0, y0, x1, y1) => face([[x0, -y1, zf], [x1, -y1, zf], [x1, -y0, zf], [x0, -y0, zf]], [[x0, y1], [x1, y1], [x1, y0], [x0, y0]], 1);
+      const front = (x0, y0, x1, y1) => face([[x0, -y1, zf], [x1, -y1, zf], [x1, -y0, zf], [x0, -y0, zf]], [[x0, y1], [x1, y1], [x1, y0], [x0, y0]], NICHE_FACE);
       front(ox0, oy0, ox1, iy0);
       front(ox0, iy1, ox1, oy1);
       front(ox0, iy0, ix0, iy1);
       front(ix1, iy0, ox1, iy1);
-      const side = (ax, ay, bx, by, fold) => face([[ax, -ay, zf], [bx, -by, zf], [bx, -by, WALL], [ax, -ay, WALL]], [[ax, ay], [bx, by], [bx, by], [ax, ay]], 1, fold);
+      const side = (ax, ay, bx, by, fold) => face([[ax, -ay, zf], [bx, -by, zf], [bx, -by, WALL], [ax, -ay, WALL]], [[ax, ay], [bx, by], [bx, by], [ax, ay]], NICHE_FACE, fold);
       side(ix0, iy0, ix0, iy1, [-D, 0]);
       side(ix1, iy0, ix1, iy1, [D, 0]);
       side(ix0, iy0, ix1, iy0, [0, -D]);
@@ -3469,14 +3551,14 @@ void main() {
       }
       for (let i = 0; i < thick.slices; i++) sheet3(front - i * thick.apart, as - 0.4 * i / thick.slices);
     }
-    for (let j = 1; j <= OUT.shells; j++) sheet3(WALL + j * OUT.apart, AS_OUT - j * OUT.apart / 100);
     for (let r = 0; r < grid.rows; r++) for (let c = 0; c < grid.cols; c++) {
       const x0 = c * TILE, x1 = x0 + TILE, top = r * TILE, bottom = top + TILE;
       if (grid.platformAt(c, r)) {
-        const t2 = 5, low = top + t2;
+        const t2 = 5, low = top + t2, back = FRONT - LEDGE;
         face([[x0, -low, FRONT], [x1, -low, FRONT], [x1, -top, FRONT], [x0, -top, FRONT]], [[x0, low], [x1, low], [x1, top], [x0, top]], 1);
-        face([[x0, -top, FRONT], [x1, -top, FRONT], [x1, -top, WALL], [x0, -top, WALL]], [[x0, top], [x1, top], [x1, top], [x0, top]], 0.92, [0, t2 - 1]);
-        face([[x0, -low, WALL], [x1, -low, WALL], [x1, -low, FRONT], [x0, -low, FRONT]], [[x0, low], [x1, low], [x1, low], [x0, low]], 0.45, [0, -(t2 - 1)]);
+        face([[x0, -top, FRONT], [x1, -top, FRONT], [x1, -top, back], [x0, -top, back]], [[x0, top + 1], [x1, top + 1], [x1, top + 1], [x0, top + 1]], 0.92, [0, 1]);
+        face([[x0, -low, back], [x1, -low, back], [x1, -low, FRONT], [x0, -low, FRONT]], [[x0, low], [x1, low], [x1, low], [x0, low]], 0.45, [0, -(t2 - 1)]);
+        face([[x1, -low, back], [x0, -low, back], [x0, -top, back], [x1, -top, back]], [[x1, low], [x0, low], [x0, top], [x1, top]], 0.45);
         continue;
       }
       if (!grid.solidAt(c, r)) continue;
@@ -3557,6 +3639,12 @@ void main() {
     floor = { narrow: 0.5, course: 22, joint: 0.48, aside: 9 };
     // set by eye, in the game
     depthsTex = null;
+    ownTex = null;
+    // each depth's own picture, for the level they were made for
+    shellsOf = null;
+    // the decor's shells, from its depth map
+    /** How many lamps the shader takes (as many as the graphics card allows, at most 64). */
+    lampCount = 16;
     // the room's depth map (how far its decor stands out of the wall)
     /** Where the room is drawn first when it is photographed as a model (made when first wanted). */
     post = null;
@@ -3587,7 +3675,8 @@ void main() {
         if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) ?? "program");
         return p;
       };
-      const rp = program(VERTEX2, FRAGMENT), fp = program(LAYER_VERTEX, LAYER_FRAGMENT), dp = program(DUST_VERTEX, DUST_FRAGMENT);
+      this.lampCount = Math.max(16, Math.min(48, Math.floor((gl.getParameter(gl.MAX_FRAGMENT_UNIFORM_VECTORS) - 40) / 2)));
+      const rp = program(VERTEX2, FRAGMENT.replace("#define LAMPS 16", `#define LAMPS ${this.lampCount}`)), fp = program(LAYER_VERTEX, LAYER_FRAGMENT), dp = program(DUST_VERTEX, DUST_FRAGMENT);
       this.dustProgram = { p: dp, vp: gl.getUniformLocation(dp, "u_vp"), cam: gl.getUniformLocation(dp, "u_cam") };
       this.dustBuf = gl.createBuffer();
       this.room = {
@@ -3608,8 +3697,18 @@ void main() {
         lamp: gl.getUniformLocation(rp, "u_lamp[0]"),
         glow: gl.getUniformLocation(rp, "u_glow[0]"),
         eye: gl.getUniformLocation(rp, "u_eye"),
+        count: gl.getUniformLocation(rp, "u_lamps"),
+        fade: gl.getUniformLocation(rp, "u_fade[0]"),
         deep: gl.getUniformLocation(rp, "u_deep"),
         depths: gl.getUniformLocation(rp, "u_depths"),
+        owned: gl.getUniformLocation(rp, "u_owned"),
+        ownWall: gl.getUniformLocation(rp, "u_ownWall"),
+        ownHung: gl.getUniformLocation(rp, "u_ownHung"),
+        ownStone: gl.getUniformLocation(rp, "u_ownStone"),
+        ownStanding: gl.getUniformLocation(rp, "u_ownStanding"),
+        shadow: gl.getUniformLocation(rp, "u_shadow"),
+        origin: gl.getUniformLocation(rp, "u_origin"),
+        shsize: gl.getUniformLocation(rp, "u_shsize"),
         floor: gl.getUniformLocation(rp, "u_floor")
       };
       this.paintedTex = gl.createTexture();
@@ -3665,7 +3764,7 @@ void main() {
       }
     }
     /** The frame the game has just drawn in layers (the glass: what is left on its own canvas), set in depth. */
-    draw(grid, camX, camY, heroVx, heroX, glass2, elapsed, openings, planes, water, painted, closing = null, rain = false, feet = [], lamps = [], windows = [], depths = null) {
+    draw(grid, camX, camY, heroVx, heroX, glass2, elapsed, openings, planes, water, painted, closing = null, rain = false, feet = [], lamps = [], windows = [], depths = null, own = null) {
       const gl = this.gl, dt = Math.min(0.1, Math.max(0, elapsed));
       if (!this.stone || this.stone.grid !== grid) {
         const data = blocks(grid, water, windows), buf = gl.createBuffer();
@@ -3795,8 +3894,9 @@ void main() {
           gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
         }
         for (const [z, t] of [[SKY, this.tex.sky], [SKY_MIDDLE, this.tex.skyMiddle], [SKY_NEAR, this.tex.skyNear]]) {
-          const half = (dist - z) * Math.tan(fov / 2) * (1 + 0.15 * e), wide = half * VIEW_W / VIEW_H;
-          const sx0 = aim[0] - wide, sx1 = aim[0] + wide, sy0 = aim[1] + half, sy1 = aim[1] - half;
+          const ray = [aim[0] - eye[0], aim[1] - eye[1], aim[2] - eye[2]], along = (z - eye[2]) / ray[2], cx = eye[0] + ray[0] * along, cy = eye[1] + ray[1] * along;
+          const half = Math.hypot(ray[0], ray[1], ray[2]) * along * Math.tan(fov / 2) * (1 + 0.15 * e), wide = half * VIEW_W / VIEW_H;
+          const sx0 = cx - wide, sx1 = cx + wide, sy0 = cy + half, sy1 = cy - half;
           gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([sx0, sy1, z, 0, 1, sx1, sy1, z, 1, 1, sx1, sy0, z, 1, 0, sx0, sy1, z, 0, 1, sx1, sy0, z, 1, 0, sx0, sy0, z, 0, 0]), gl.DYNAMIC_DRAW);
           this.attribs(20, false);
           gl.bindTexture(gl.TEXTURE_2D, t);
@@ -3855,14 +3955,31 @@ void main() {
       });
       const still = new Map(lamps.map((l, i) => [l, this.stayed[i].frames >= 30]));
       const hung = (l) => !!l.cool || l.radius >= 110 && !!still.get(l);
-      const near = [...lamps].sort((a, b) => hung(a) === hung(b) ? Math.hypot(a.x - aim[0], -a.y - aim[1]) - Math.hypot(b.x - aim[0], -b.y - aim[1]) : hung(a) ? -1 : 1).slice(0, 16);
-      const where = new Float32Array(16 * 4), glow = new Float32Array(16 * 3);
+      const seen = (l) => live < 1 || l.x + l.radius * 1.25 > camX - 64 && l.x - l.radius * 1.25 < camX + VIEW_W + 64 && l.y + l.radius * 1.25 > camY - 64 && l.y - l.radius * 1.25 < camY + VIEW_H + 64;
+      const near = lamps.filter(seen).sort((a, b) => Math.hypot(a.x - aim[0], -a.y - aim[1]) - Math.hypot(b.x - aim[0], -b.y - aim[1])).slice(0, this.lampCount);
+      const where = new Float32Array(this.lampCount * 4), glow = new Float32Array(this.lampCount * 3);
       near.forEach((l, i) => {
         where.set([l.x, -l.y, l.cool ? WALL + 30 : hung(l) ? WALL + 16 : BODY + 8, l.radius * 1.25], i * 4);
         glow.set([l.color[0] / 255 * l.strength, l.color[1] / 255 * l.strength, l.color[2] / 255 * l.strength], i * 3);
       });
+      const shadows = this.castShadows(camX, camY, where, glow, near.length, 0.8 * e, grid.cols * TILE, grid.rows * TILE);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, model > 0.01 ? this.photograph().fb : null);
+      gl.viewport(0, 0, VIEW_W * FINE, VIEW_H * FINE);
+      gl.enable(gl.DEPTH_TEST);
+      gl.disable(gl.BLEND);
+      gl.useProgram(this.room.p);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.stone.buf);
+      this.attribs(32, true);
+      gl.activeTexture(gl.TEXTURE7);
+      gl.bindTexture(gl.TEXTURE_2D, shadows.tex);
+      gl.uniform1i(this.room.shadow, 7);
+      gl.uniform2f(this.room.origin, shadows.origin[0], shadows.origin[1]);
+      gl.uniform2f(this.room.shsize, shadows.size[0], shadows.size[1]);
       gl.uniform4fv(this.room.lamp, where);
       gl.uniform3fv(this.room.glow, glow);
+      gl.uniform1i(this.room.count, near.length);
+      const away = near.map((l) => Math.hypot(l.x - aim[0], -l.y - aim[1])), last = away.length > 16 ? away[16] : Infinity, keep = away.length > 11 ? away[11] : 0;
+      gl.uniform1fv(this.room.fade, new Float32Array(16).map((_, i) => i < 12 || last === Infinity ? 1 : Math.max(0, Math.min(1, (last - (away[i] ?? last)) / Math.max(1, last - keep)))));
       gl.activeTexture(gl.TEXTURE3);
       gl.bindTexture(gl.TEXTURE_2D, this.paintedTex);
       gl.uniform1i(this.room.painted, 3);
@@ -3870,10 +3987,39 @@ void main() {
       gl.bindTexture(gl.TEXTURE_2D, this.depthsTex);
       gl.uniform1i(this.room.depths, 6);
       gl.uniform3f(this.room.ambient, painted.ambient[0] / 255, painted.ambient[1] / 255, painted.ambient[2] / 255);
+      const owned = !!own && gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) >= 12;
+      if (owned && this.ownTex?.from !== own) {
+        const tex = this.ownTex?.tex ?? [0, 1, 2, 3].map(() => gl.createTexture());
+        [own.wall, own.hung, own.stone, own.standing].forEach((picture, i) => {
+          gl.bindTexture(gl.TEXTURE_2D, tex[i]);
+          gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, picture);
+          for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+        });
+        this.ownTex = { from: own, tex };
+      }
+      gl.uniform1f(this.room.owned, owned ? 1 : 0);
+      if (owned && this.ownTex) [this.room.ownWall, this.room.ownHung, this.room.ownStone, this.room.ownStanding].forEach((at2, i) => {
+        gl.activeTexture(gl.TEXTURE8 + i);
+        gl.bindTexture(gl.TEXTURE_2D, this.ownTex.tex[i]);
+        gl.uniform1i(at2, 8 + i);
+      });
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, this.tex.room);
       gl.uniform1i(this.room.tex, 0);
       gl.drawArrays(gl.TRIANGLES, 0, this.stone.n);
+      if (depths && this.shellsOf?.from !== depths) {
+        const data = shells(depths.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, depths.width, depths.height).data, depths.width, depths.height);
+        const buf = this.shellsOf?.buf ?? gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW);
+        this.shellsOf = { from: depths, buf, n: data.length / 8 };
+      }
+      if (depths && this.shellsOf && this.shellsOf.n) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.shellsOf.buf);
+        this.attribs(32, true);
+        gl.drawArrays(gl.TRIANGLES, 0, this.shellsOf.n);
+      }
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       gl.depthMask(false);
@@ -4004,6 +4150,53 @@ void main() {
       this.canvas.style.display = "block";
       this.drew = true;
     }
+    shades = null;
+    /** The decor's shadows on the wall, worked out a pixel of the room each, round the room's part seen (and 64 px more). */
+    castShadows(camX, camY, where, glow, count, deep, roomW, roomH) {
+      const gl = this.gl, M = 64, w = VIEW_W + 2 * M, h = VIEW_H + 2 * M;
+      if (!this.shades) {
+        const tex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+        for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+        const fb = gl.createFramebuffer();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+        const p = gl.createProgram();
+        for (const [type, src] of [[gl.VERTEX_SHADER, POST_VERTEX], [gl.FRAGMENT_SHADER, SHADOW_FRAGMENT.replace("#define LAMPS 16", `#define LAMPS ${this.lampCount}`)]]) {
+          const sh2 = gl.createShader(type);
+          gl.shaderSource(sh2, src);
+          gl.compileShader(sh2);
+          if (!gl.getShaderParameter(sh2, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh2) ?? "shader");
+          gl.attachShader(p, sh2);
+        }
+        gl.bindAttribLocation(p, 0, "a_pos");
+        gl.linkProgram(p);
+        const at = {};
+        for (const name2 of ["u_depths", "u_room", "u_origin", "u_deep", "u_lamps", "u_lamp[0]", "u_glow[0]"]) at[name2] = gl.getUniformLocation(p, name2);
+        this.shades = { fb, tex, p, at };
+      }
+      const sh = this.shades, origin = [Math.floor(camX) - M, Math.floor(camY) - M];
+      gl.bindFramebuffer(gl.FRAMEBUFFER, sh.fb);
+      gl.viewport(0, 0, w, h);
+      gl.disable(gl.DEPTH_TEST);
+      gl.disable(gl.BLEND);
+      gl.useProgram(sh.p);
+      gl.activeTexture(gl.TEXTURE6);
+      gl.bindTexture(gl.TEXTURE_2D, this.depthsTex);
+      gl.uniform1i(sh.at.u_depths, 6);
+      gl.uniform2f(sh.at.u_room, roomW, roomH);
+      gl.uniform2f(sh.at.u_origin, origin[0], origin[1]);
+      gl.uniform1f(sh.at.u_deep, deep);
+      gl.uniform1i(sh.at.u_lamps, count);
+      gl.uniform4fv(sh.at["u_lamp[0]"], where);
+      gl.uniform3fv(sh.at["u_glow[0]"], glow);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 0, 0, 1, 1, -1, 0, 1, 1, 1, 1, 0, 1, 0, -1, -1, 0, 0, 1, 1, 1, 0, 1, 0, -1, 1, 0, 0, 0]), gl.DYNAMIC_DRAW);
+      this.attribs(20, false);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+      return { tex: sh.tex, origin, size: [w, h] };
+    }
     /** Where the model is drawn before it is photographed, and the program that lays it on the screen. */
     photograph() {
       if (this.post) return this.post;
@@ -4099,13 +4292,13 @@ void main() {
     ember: { role: "ember" },
     door: { role: "door" },
     window: { role: "decor", plane: "wall", image: "back", src: [0, 0, 160, 192], anchor: [80, 192], lights: [{ dx: 0, dy: -96, radius: 86, strength: 0.7, flicker: 0, color: MOON, cool: true }, { dx: 0, dy: -112, radius: 28, strength: 0.9, flicker: 0, color: GLASS }], shaft: true },
-    altar: { role: "decor", plane: "wall", image: "back", src: [320, 0, 128, 192], anchor: [64, 192], lights: [{ dx: 0, dy: -48, radius: 58, strength: 0.75, flicker: 0.5, color: CANDLE }], shaft: false },
+    altar: { role: "decor", plane: "wall", image: "back", src: [320, 0, 128, 192], anchor: [64, 192], lights: [{ dx: 0, dy: -48, radius: 58, strength: 0.75, flicker: 0.5, color: CANDLE }], shaft: false, relief: { parts: [{ at: [46, 132, 44, 46], profile: "square", out: 10, warm: true }, { at: [58, 94, 20, 30], profile: "round", out: 5, warm: true }, { at: [46, 110, 10, 24], profile: "round", out: 4, warm: true }, { at: [80, 110, 10, 24], profile: "round", out: 4, warm: true }, { at: [8, 114, 36, 64], profile: "square", out: 7, warm: true }, { at: [92, 114, 36, 64], profile: "square", out: 7, warm: true }, { at: [16, 132, 22, 56], profile: "round", out: 6, warm: true }, { at: [0, 140, 12, 40], profile: "round", out: 4, warm: true }, { at: [84, 148, 40, 44], profile: "round", out: 4, warm: true }] } },
     gargoyle: { role: "decor", plane: "wall", image: "back", src: [464, 0, 80, 192], anchor: [40, 192], lights: [], shaft: false, relief: { profile: "round", out: 14 } },
     pillar: { role: "decor", plane: "wall", image: "column", src: [0, 0, 114, 190], anchor: [57, 190], lights: [lantern(-19), lantern(36)], shaft: false, relief: { profile: "round", out: 20 } },
     balustrade: { role: "decor", plane: "wall", image: "tiles", src: [192, 92, 80, 52], anchor: [40, 52], lights: [{ dx: 31, dy: -46, radius: 38, strength: 0.6, flicker: 0.5, color: CANDLE }], shaft: false, relief: { profile: "round", out: 8 } },
     torch: { role: "decor", plane: "back", sheet: "torch", lights: [{ dx: 0, dy: -26, radius: 150, strength: 1, flicker: 1, color: FIRE2 }] },
     // An opening in the wall, on the sky: its foot on (x, y), `width` and `height` in its properties. The moon comes in.
-    arch: { role: "decor", plane: "wall", painter: "arch", lights: [{ dx: 0, dy: -40, radius: 96, strength: 0.6, flicker: 0, color: MOON, cool: true }] },
+    arch: { role: "decor", plane: "wall", painter: "arch", lights: [{ dx: 0, dy: -40, radius: 96, strength: 0.6, flicker: 0, color: MOON, cool: true }], relief: { profile: "round", out: 8 } },
     // Out of doors: a place where there is no wall, only the sky (its point is the top left corner; width, height).
     outdoors: { role: "decor", plane: "wall", painter: "outdoors", lights: [] },
     // Stone out of doors: the stone of the grid inside it is dressed as stone, not as earth (top left corner; width, height).
@@ -4114,9 +4307,9 @@ void main() {
     rock: { role: "decor", plane: "wall", painter: "masonry", lights: [] },
     // A wall left standing out of doors, ragged at its top and its sides, from its bottom left corner (width, height;
     // `door` 1 for a doorway at its foot, `windows` for so many arched openings on the sky).
-    "ruin-wall": { role: "decor", plane: "wall", painter: "ruin-wall", lights: [] },
+    "ruin-wall": { role: "decor", plane: "wall", painter: "ruin-wall", lights: [], relief: { profile: "square", out: 8 } },
     // An iron railing, spears on top, from its bottom left corner (width, height).
-    railing: { role: "decor", plane: "wall", painter: "railing", lights: [] },
+    railing: { role: "decor", plane: "wall", painter: "railing", lights: [], relief: { profile: "round", out: 4 } },
     // A column of the cemetery, two tiles wide, standing on the ground: its point is its bottom left corner on the
     // top of the ground, `height` the tiles it rises above it. The stone of the grid under it is its body.
     column: { role: "decor", plane: "back", painter: "column", lights: [] },
@@ -4127,22 +4320,22 @@ void main() {
     // hero comes near or the thunder rolls. Only seen, never felt.
     flock: { role: "decor", plane: "front", painter: "flock", lights: [] },
     // The cemetery (ansimuz, public domain): its trees, its stones, its statue, its bushes, its mounds.
-    tree: { role: "decor", plane: "wall", image: "cemetery/tree-1", src: [0, 0, 166, 117], anchor: [72, 117], lights: [], shaft: false },
-    "mossy-tree": { role: "decor", plane: "wall", image: "cemetery/tree-2", src: [0, 0, 166, 117], anchor: [72, 117], lights: [], shaft: false },
-    "great-tree": { role: "decor", plane: "wall", image: "cemetery/tree-3", src: [0, 0, 176, 171], anchor: [78, 171], lights: [], shaft: false },
-    reaper: { role: "decor", plane: "wall", image: "cemetery/statue", src: [0, 0, 63, 75], anchor: [31, 75], lights: [], shaft: false },
-    "headstone-1": { role: "decor", plane: "wall", image: "cemetery/stone-1", src: [0, 0, 27, 39], anchor: [13, 39], lights: [], shaft: false },
-    "headstone-2": { role: "decor", plane: "wall", image: "cemetery/stone-2", src: [0, 0, 27, 40], anchor: [13, 40], lights: [], shaft: false },
-    "headstone-3": { role: "decor", plane: "wall", image: "cemetery/stone-3", src: [0, 0, 27, 33], anchor: [13, 33], lights: [], shaft: false },
-    "headstone-4": { role: "decor", plane: "wall", image: "cemetery/stone-4", src: [0, 0, 19, 38], anchor: [9, 38], lights: [], shaft: false },
-    bush: { role: "decor", plane: "wall", image: "cemetery/bush-large", src: [0, 0, 76, 65], anchor: [38, 65], lights: [], shaft: false },
+    tree: { role: "decor", plane: "wall", image: "cemetery/tree-1", src: [0, 0, 166, 117], anchor: [72, 117], lights: [], shaft: false, relief: { profile: "round", out: 10 } },
+    "mossy-tree": { role: "decor", plane: "wall", image: "cemetery/tree-2", src: [0, 0, 166, 117], anchor: [72, 117], lights: [], shaft: false, relief: { profile: "round", out: 10 } },
+    "great-tree": { role: "decor", plane: "wall", image: "cemetery/tree-3", src: [0, 0, 176, 171], anchor: [78, 171], lights: [], shaft: false, relief: { profile: "round", out: 12 } },
+    reaper: { role: "decor", plane: "wall", image: "cemetery/statue", src: [0, 0, 63, 75], anchor: [31, 75], lights: [], shaft: false, relief: { profile: "round", out: 12 } },
+    "headstone-1": { role: "decor", plane: "wall", image: "cemetery/stone-1", src: [0, 0, 27, 39], anchor: [13, 39], lights: [], shaft: false, relief: { profile: "square", out: 6 } },
+    "headstone-2": { role: "decor", plane: "wall", image: "cemetery/stone-2", src: [0, 0, 27, 40], anchor: [13, 40], lights: [], shaft: false, relief: { profile: "square", out: 6 } },
+    "headstone-3": { role: "decor", plane: "wall", image: "cemetery/stone-3", src: [0, 0, 27, 33], anchor: [13, 33], lights: [], shaft: false, relief: { profile: "square", out: 6 } },
+    "headstone-4": { role: "decor", plane: "wall", image: "cemetery/stone-4", src: [0, 0, 19, 38], anchor: [9, 38], lights: [], shaft: false, relief: { profile: "square", out: 6 } },
+    bush: { role: "decor", plane: "wall", image: "cemetery/bush-large", src: [0, 0, 76, 65], anchor: [38, 65], lights: [], shaft: false, relief: { profile: "round", out: 8 } },
     shrub: { role: "decor", plane: "front", image: "cemetery/bush-small", src: [0, 0, 34, 29], anchor: [17, 29], lights: [], shaft: false },
     mound: { role: "decor", plane: "wall", image: "cemetery/tiles", src: [278, 71, 148, 73], anchor: [74, 73], lights: [], shaft: false },
     knoll: { role: "decor", plane: "wall", image: "cemetery/tiles", src: [304, 16, 96, 48], anchor: [48, 48], lights: [], shaft: false },
     ruin: { role: "decor", plane: "back", image: "cemetery/tiles", src: [224, 48, 32, 96], anchor: [16, 64], lights: [], shaft: false },
     // its base sunk into the ground, as the pack sets it
-    breach: { role: "decor", plane: "wall", painter: "breach", lights: [{ dx: 0, dy: 40, radius: 120, strength: 0.55, flicker: 0, color: MOON, cool: true }] },
-    "chain-lantern": { role: "decor", plane: "wall", painter: "chain-lantern", lights: [{ dx: 0, dy: 6, radius: 62, strength: 0.8, flicker: 0.6, color: CANDLE }] }
+    breach: { role: "decor", plane: "wall", painter: "breach", lights: [{ dx: 0, dy: 40, radius: 120, strength: 0.55, flicker: 0, color: MOON, cool: true }], relief: { profile: "round", out: 8 } },
+    "chain-lantern": { role: "decor", plane: "wall", painter: "chain-lantern", lights: [{ dx: 0, dy: 6, radius: 62, strength: 0.8, flicker: 0.6, color: CANDLE }], relief: { profile: "round", out: 5 } }
   };
   var KIND_NAMES = new Set(Object.keys(KINDS));
   var CHURCH = "gothicvania-church/";
@@ -4485,7 +4678,7 @@ void main() {
       b.fillRect(o.x - 2, y, w + 2, 1);
     }
   }
-  function paintBreach(b, o) {
+  function paintBreach(b, o, bare = false) {
     const w = Number(o.props.width ?? 160), h = Number(o.props.height ?? 96);
     const half = (y, grow) => {
       const k = y / h, ragged = (hash3(Math.floor(y / 3), o.x) - 0.5) * 14 + (hash3(Math.floor(y / 7), o.x + 1) - 0.5) * 10;
@@ -4498,14 +4691,17 @@ void main() {
         if (x > 0) b.fillRect(Math.round(o.x - x), o.y + y, Math.round(x * 2), 1);
       }
     };
-    rows(7, "#1c1930");
-    rows(5, "#5a5080");
-    rows(3, "#3a3358");
-    rows(1, "#16132a");
+    if (!bare) {
+      rows(7, "#1c1930");
+      rows(5, "#5a5080");
+      rows(3, "#3a3358");
+      rows(1, "#16132a");
+    }
     b.save();
     b.globalCompositeOperation = "destination-out";
     rows(0, "#000");
     b.restore();
+    if (bare) return;
     for (let i = 0; i < 9; i++) {
       const y = Math.floor(hash3(i, o.x + 3) * h * 0.8), side = i % 2 ? 1 : -1, x = o.x + side * (half(y, 2) + 1);
       b.fillStyle = "#4a416e";
@@ -4528,7 +4724,7 @@ void main() {
     r(x, y + 4, 2, 3, "#ffe27a");
     r(x - 3, y + 10, 8, 2, "#2e2a44");
   }
-  function paintArch(b, o) {
+  function paintArch(b, o, bare = false) {
     const w = Number(o.props.width ?? 80), h = Number(o.props.height ?? 88), rad = w / 2, top = o.y - h;
     const rows = (grow, color) => {
       b.fillStyle = color;
@@ -4537,21 +4733,33 @@ void main() {
         b.fillRect(Math.round(o.x - half), y, Math.round(half * 2), 1);
       }
     };
-    rows(6, "#221f36");
-    rows(5, "#7468a0");
-    rows(3, "#4a416e");
-    rows(1, "#1a1730");
+    if (!bare) {
+      rows(6, "#221f36");
+      rows(5, "#7468a0");
+      rows(3, "#4a416e");
+      rows(1, "#1a1730");
+    }
     b.save();
     b.globalCompositeOperation = "destination-out";
     rows(0, "#000");
     b.restore();
+    if (bare) return;
     b.fillStyle = "#7468a0";
     b.fillRect(o.x - rad - 8, o.y - 3, w + 16, 3);
     b.fillStyle = "#2c2646";
     b.fillRect(o.x - rad - 8, o.y, w + 16, 2);
   }
+  function paintWallDecor(b, o, ground) {
+    const kind = KINDS[o.kind];
+    if (!kind || !("painter" in kind)) return;
+    if (kind.painter === "arch") paintArch(b, o);
+    else if (kind.painter === "breach") paintBreach(b, o);
+    else if (kind.painter === "chain-lantern") paintChainLantern(b, o);
+    else if (kind.painter === "railing") paintRailing(b, o);
+    else if (kind.painter === "ruin-wall") paintRuinWall(b, o, ground);
+  }
   var PAINTED = { hung: 1, ground: 2, corners: 3, stone: 4, standing: 5 };
-  function paintBackdrop(level, assets, stop = 0) {
+  function paintBackdrop(level, assets, stop = 0, bare = false) {
     const { grid } = level, W = level.width, H = level.height;
     const canvas2 = document.createElement("canvas");
     canvas2.width = W;
@@ -4609,6 +4817,11 @@ void main() {
       for (const o of level.objects) {
         const kind = KINDS[o.kind];
         if (!kind || kind.role !== "decor" || kind.plane !== plane) continue;
+        if (bare && "relief" in kind && kind.relief) {
+          if ("painter" in kind && kind.painter === "arch") paintArch(b, o, true);
+          else if ("painter" in kind && kind.painter === "breach") paintBreach(b, o, true);
+          continue;
+        }
         if ("image" in kind) {
           const [sx, sy, sw, sh] = kind.src;
           b.drawImage(assets.image(kind.image), sx, sy, sw, sh, o.x - kind.anchor[0], o.y - kind.anchor[1], sw, sh);
@@ -7788,15 +8001,28 @@ void main() {
     };
     return d.map((inside) => inside > 0 ? out * rise(inside) : 0);
   }
+  function partsHeights(rgba, w, h, parts) {
+    const all = new Float32Array(w * h);
+    for (const p of parts) {
+      const [px, py, pw, ph] = p.at, mask = new Uint8Array(w * h);
+      for (let y = Math.max(0, py); y < Math.min(h, py + ph); y++) for (let x = Math.max(0, px); x < Math.min(w, px + pw); x++) {
+        const i = (y * w + x) * 4;
+        if (rgba[i + 3] > 40 && (!p.warm || rgba[i] > rgba[i + 2] - 12)) mask[y * w + x] = 1;
+      }
+      const deep = heights(mask, w, h, p.profile, p.out);
+      for (let i = 0; i < w * h; i++) if (deep[i] > all[i]) all[i] = deep[i];
+    }
+    return all;
+  }
   var made = /* @__PURE__ */ new Map();
-  function depthPicture(image, key, src, profile, out) {
-    const name2 = `${key}:${src.join(",")}:${profile}:${out}`, kept = made.get(name2);
+  function depthPicture(image, key, src, relief) {
+    const name2 = `${key}:${src.join(",")}:${JSON.stringify(relief)}`, kept = made.get(name2);
     if (kept) return kept;
     const [sx, sy, w, h] = src, canvas2 = Object.assign(document.createElement("canvas"), { width: w, height: h }), k = canvas2.getContext("2d", { willReadFrequently: true });
     k.drawImage(image, sx, sy, w, h, 0, 0, w, h);
     const im = k.getImageData(0, 0, w, h), mask = new Uint8Array(w * h);
     for (let i = 0; i < w * h; i++) mask[i] = im.data[i * 4 + 3] > 40 ? 1 : 0;
-    const deep = heights(mask, w, h, profile, out);
+    const deep = "parts" in relief ? partsHeights(im.data, w, h, relief.parts) : heights(mask, w, h, relief.profile, relief.out);
     for (let i = 0; i < w * h; i++) {
       const v = Math.min(255, Math.round(deep[i] * DEPTH_UNIT));
       im.data.set([v, v, v, deep[i] > 0 ? 255 : 0], i * 4);
@@ -7805,16 +8031,67 @@ void main() {
     made.set(name2, canvas2);
     return canvas2;
   }
+  var NEAR = 54;
+  function markNear(canvas2, reach2) {
+    const W = canvas2.width, H = canvas2.height, k = canvas2.getContext("2d", { willReadFrequently: true }), im = k.getImageData(0, 0, W, H), d = im.data;
+    const across = new Uint8Array(W * H);
+    for (let y = 0; y < H; y++) {
+      let last = -1e9;
+      for (let x = 0; x < W; x++) {
+        if (d[(y * W + x) * 4] > 0) last = x;
+        if (x - last <= reach2) across[y * W + x] = 1;
+      }
+      last = 1e9;
+      for (let x = W - 1; x >= 0; x--) {
+        if (d[(y * W + x) * 4] > 0) last = x;
+        if (last - x <= reach2) across[y * W + x] = 1;
+      }
+    }
+    for (let x = 0; x < W; x++) {
+      let last = -1e9;
+      for (let y = 0; y < H; y++) {
+        if (across[y * W + x]) last = y;
+        d[(y * W + x) * 4 + 1] = y - last <= reach2 ? 255 : 0;
+      }
+      last = 1e9;
+      for (let y = H - 1; y >= 0; y--) {
+        if (across[y * W + x]) last = y;
+        if (last - y <= reach2) d[(y * W + x) * 4 + 1] = 255;
+      }
+    }
+    for (let i = 0; i < W * H; i++) d[i * 4 + 3] = 255;
+    k.globalCompositeOperation = "copy";
+    k.putImageData(im, 0, 0);
+  }
   function paintDepths(level, assets) {
     const canvas2 = Object.assign(document.createElement("canvas"), { width: level.width, height: level.height }), k = canvas2.getContext("2d");
     k.fillStyle = "#000";
     k.fillRect(0, 0, level.width, level.height);
     k.globalCompositeOperation = "lighten";
+    const painted = /* @__PURE__ */ new Map();
     for (const o of level.objects) {
       const kind = KINDS[o.kind];
-      if (!kind || !("image" in kind) || !("relief" in kind) || !kind.relief) continue;
-      k.drawImage(depthPicture(assets.image(kind.image), kind.image, kind.src, kind.relief.profile, kind.relief.out), o.x - kind.anchor[0], o.y - kind.anchor[1]);
+      if (!kind || kind.role !== "decor" || !("relief" in kind) || !kind.relief) continue;
+      if ("image" in kind) k.drawImage(depthPicture(assets.image(kind.image), kind.image, kind.src, kind.relief), o.x - kind.anchor[0], o.y - kind.anchor[1]);
+      else if ("painter" in kind) painted.set(o.kind, [...painted.get(o.kind) ?? [], o]);
     }
+    const W = level.width, H = level.height;
+    for (const [name2, pieces] of painted) {
+      const relief = KINDS[name2].relief;
+      if ("parts" in relief) continue;
+      const sheet3 = Object.assign(document.createElement("canvas"), { width: W, height: H }), sk = sheet3.getContext("2d", { willReadFrequently: true });
+      for (const o of pieces) paintWallDecor(sk, o, assets.image("tiles"));
+      const im = sk.getImageData(0, 0, W, H), mask = new Uint8Array(W * H);
+      for (let i = 0; i < W * H; i++) mask[i] = im.data[i * 4 + 3] > 40 ? 1 : 0;
+      const deep = heights(mask, W, H, relief.profile, relief.out);
+      for (let i = 0; i < W * H; i++) {
+        const v = Math.min(255, Math.round(deep[i] * DEPTH_UNIT));
+        im.data.set([v, v, v, deep[i] > 0 ? 255 : 0], i * 4);
+      }
+      sk.putImageData(im, 0, 0);
+      k.drawImage(sheet3, 0, 0);
+    }
+    markNear(canvas2, NEAR);
     return canvas2;
   }
 
@@ -8495,6 +8772,16 @@ void main() {
       this.planesMap = Object.assign(document.createElement("canvas"), { width: W, height: H });
       this.planesMap.getContext("2d").putImageData(out, 0, 0);
       return this.planesMap;
+    }
+    ownMaps = null;
+    /**
+     * Each depth's own picture, for the relief: the room painted only as far as that depth, so that what stands in front
+     * of it is not in it. The wall (without the decor that stands out of it), the decor hung on it, the stone, the decor
+     * that stands; the ladders are in front of all.
+     */
+    get ownPictures() {
+      const level = this.world.level, paint = (stop, bare = false) => paintBackdrop(level, this.assets, stop, bare);
+      return this.ownMaps ??= { wall: paint(PAINTED.hung, true), hung: paint(PAINTED.hung), stone: paint(PAINTED.stone), standing: paint(PAINTED.standing) };
     }
     depthsMap = null;
     /** How far each pixel of the room's decor stands out of the wall (src/render/depth.ts), for the relief. */
@@ -11201,7 +11488,7 @@ html.touch #touch { display:block; }
   }
   var STUCK = 3.5;
   var GIVE_UP = 12;
-  var NEAR = 70;
+  var NEAR2 = 70;
   var HIGH = 30;
   var STRIKE = 36;
   var BLOW_EVERY = 0.3;
@@ -11239,7 +11526,7 @@ html.touch #touch { display:block; }
       m.lastY = h.y;
       m.still = 0;
     } else m.still += dt;
-    const foe = w.foes.filter((f) => there(f) && Math.abs(centreX(f) - hx) < NEAR && Math.abs(feetY(f) - hf) < HIGH).sort((a, b) => Math.abs(centreX(a) - hx) - Math.abs(centreX(b) - hx))[0];
+    const foe = w.foes.filter((f) => there(f) && Math.abs(centreX(f) - hx) < NEAR2 && Math.abs(feetY(f) - hf) < HIGH).sort((a, b) => Math.abs(centreX(a) - hx) - Math.abs(centreX(b) - hx))[0];
     if (foe && h.onGround && !h.climbing) {
       m.still = 0;
       const dx2 = centreX(foe) - hx, dir = dx2 >= 0 ? 1 : -1;
@@ -11745,7 +12032,7 @@ html.touch #touch { display:block; }
       st.draw(g, clock, paused && !options);
       if (options) drawOptions(g, clock, options, sound.musicOn);
       if (trial) text(g, "TEST  N WINS THE LEVEL", 16, VIEW_H - 20, "#ff8a2a");
-      if (st.layers && relief) relief.draw(w.grid, st.drawnAt[0], st.drawnAt[1], w.hero.vx, w.hero.x + w.hero.w / 2, g.canvas, elapsed, st.skyHoles, st.planes, w.level.settings.water, st.painted, st.closing, w.level.settings.rain || !!w.level.settings.snow, st.feetDark, st.lamps, st.windows, st.depths);
+      if (st.layers && relief) relief.draw(w.grid, st.drawnAt[0], st.drawnAt[1], w.hero.vx, w.hero.x + w.hero.w / 2, g.canvas, elapsed, st.skyHoles, st.planes, w.level.settings.water, st.painted, st.closing, w.level.settings.rain || !!w.level.settings.snow, st.feetDark, st.lamps, st.windows, st.depths, st.ownPictures);
     };
     const glaze = () => {
       if (relief) {

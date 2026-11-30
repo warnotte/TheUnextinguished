@@ -372,7 +372,7 @@ function run(assets: Assets, levels: Level[]): void {
     st.draw(g, clock, paused && !options);
     if (options) drawOptions(g, clock, options, sound.musicOn);
     if (trial) text(g, 'TEST  N WINS THE LEVEL', 16, VIEW_H - 20, '#ff8a2a');
-    if (st.layers && relief) relief.draw(w.grid, st.drawnAt[0], st.drawnAt[1], w.hero.vx, w.hero.x + w.hero.w / 2, g.canvas, elapsed, st.skyHoles, st.planes, w.level.settings.water, st.painted, st.closing, w.level.settings.rain || !!w.level.settings.snow, st.feetDark, st.lamps, st.windows, st.depths);
+    if (st.layers && relief) relief.draw(w.grid, st.drawnAt[0], st.drawnAt[1], w.hero.vx, w.hero.x + w.hero.w / 2, g.canvas, elapsed, st.skyHoles, st.planes, w.level.settings.water, st.painted, st.closing, w.level.settings.rain || !!w.level.settings.snow, st.feetDark, st.lamps, st.windows, st.depths, st.ownPictures);
   };
 
   // The picture just drawn, on the glass of the old tube; if the browser refuses it, the page's lines take over.

@@ -223,8 +223,8 @@ VIEW, in the options, is FLAT (the game as it is) or RELIEF: the same game, its 
 (`src/render/relief.ts`, by the graphics card). B switches it at any time. The game draws its picture as always, but in
 layers (the room lit, the bats, the bodies, the water, the rain, the glow, what lies on the glass); the relief sets
 them in depth. Every pixel of the room knows its plane, found by painting the room step by step and comparing the
-steps (`PAINTED` in `src/render/scene.ts`): the wall at the back, filling what stands out of it with the wall beside;
-the decor that stands (pillars, altars, gargoyles) half way, a few slices thick; the ladders where their climber is;
+steps (`PAINTED` in `src/render/scene.ts`): the wall at the back; the decor that stands before it (the cemetery's
+columns and ledges) half way, a few slices thick; the ladders where their climber is;
 the stone in front, raised from the grid into blocks with their tops, undersides and sides (the picture folded round
 their edges), the rock hanging under the slabs with them, the hills and the platforms too. The sky lies far behind
 the openings in its own planes (the stars and the moon, the mountains, the town; out of doors the moon's sky, the
@@ -235,28 +235,43 @@ that the art's pixels move smoothly. U brings out the relief of the painted ston
 alike (a normal map made from the painting, `src/render/bumps.ts`).
 
 In relief the light is that of the game, laid on the room, and more: a face that goes into the depth (a floor's top,
-a slab's underside, a block's side) is lit by the game's lamps where they are in the room, as it faces them; the bright of
-the painted stone stands out of it a little as the eye looks at it aslant; the dark under each body's feet lies on
-the floor round them. The tops of the floors are laid in courses of flagstones, each set aside from the one before, and are worn stone: seen from a little above, they mirror what is bright
-above them (a torch, a window, a lit wall), as the crypt's water mirrors the room.
+a slab's underside, a block's side) is lit by the game's lamps where they are in the room, as it faces them; the
+bright of the painted stone stands out of it a little as the eye looks at it aslant; the dark under each body's feet
+lies on the floor round them. The relief takes every lamp whose light reaches the view, as many as the graphics card
+allows (48 at most; a belfry shows 43); the faces that go into the depth take the sixteen nearest the middle of the
+view.
+
+The tops of the stone are laid in courses of flagstones, each set aside from the one before, and are worn stone: seen
+from a little above, they mirror what is bright above them (a torch, a window, a lit wall), as the crypt's water
+mirrors the room. A top whose surface is grass (out of doors) is grass, its blades read just under the ground's top,
+with no joints and no sheen. A platform is a ledge 24 px deep, not a slab to the wall.
 
 The relief shows the game's own picture, its colours and its light: what the game lays on as light (the haze of the
 lamps, the glow, the halos and glimmers drawn with the bodies, the shafts of the windows) is kept apart from what is
 there (`src/render/apart.ts`) and laid on in the room as the flat game lays it, added or with 'screen'. And its flat
 end is the flat game's very view (so narrow and far that every plane sits where the flat game draws it): going back
-to flat takes a little over a second and ends without a jump. A ladder stands before the wall: what its picture
-paints off its rails and rungs (its shadow) is not left on the wall behind it, which is repainted there from the
-nearest wall.
+to flat takes a little over a second and ends without a jump.
+
+Each surface reads its own picture: the room is painted in steps, back to front (the wall, the decor hung on it, the
+stone, the decor that stands, the ladders), and each surface reads the room painted only as far as its own step (the
+wall, bare of the decor that stands out of it but not of its openings), so that what stands in front of it is not
+printed on it; it is lit as the game lit that spot (the light that multiplies, measured round the spot as how the lit
+picture follows the painted one; the wash the game adds near a lamp is there already).
 
 The decor has depth. A kind of decor may say how it stands out of the wall ("relief" in KINDS: its section, round or
 square, and how far in pixels); its depth picture is made from its shape (the further inside its outline, the further
 out) and painted into a depth map of the room (src/render/depth.ts), as its picture is painted into the backdrop. In
 relief, what stands out is laid in shells before the wall, lit as its surface slopes, and throws its shadow on the
 wall: every lamp is a lamp, the hero's, a foe's, a torch, the flash of a blow alike, each throws the decor's shadow
-from where it is, and the shadows add up. The nave's pillars are the first. A window is a niche: its stone surround
+from where it is, and the shadows add up. The decor drawn by code (arches, breaches, chain lanterns,
+railings, ruined walls) is drawn alone on a clear sheet for its shape. What stands out: the pillars, gargoyles and
+balustrades, the arches' and breaches' stone frames, the lanterns, the cemetery's headstones, statue, trees, bushes,
+railings and ruined walls. A picture that is a scene (the altar: its table, cross, candles, side tables, candlesticks
+and trident before a patch of wall) is given its depth piece by piece: a box in the picture each, keeping only what
+is warm in it (wood, brass), the cold wall painted behind left flat. A window is a niche: its stone surround
 stands out of the wall, its glass stays at the back.
 
-Two little films, played while the game waits or slows, its rules untouched (`src/render/cinema.ts`). Coming into a
+Three little films, played while the game waits or slows, its rules untouched (`src/render/cinema.ts`). Coming into a
 level (not coming back to it after a death, nor in the demo): the whole level lit, as a model seen from above and
 aside, photographed as one photographs a model (sharp in a band where the hero is, softer above and below it), the
 sky seen only through its openings; then the view coming down to the hero, where the game begins, flat or in relief.

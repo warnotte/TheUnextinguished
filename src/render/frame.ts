@@ -142,6 +142,16 @@ export class Stage {
     this.planesMap.getContext('2d')!.putImageData(out, 0, 0);
     return this.planesMap;
   }
+  private ownMaps: { wall: HTMLCanvasElement; hung: HTMLCanvasElement; stone: HTMLCanvasElement; standing: HTMLCanvasElement } | null = null;
+  /**
+   * Each depth's own picture, for the relief: the room painted only as far as that depth, so that what stands in front
+   * of it is not in it. The wall (without the decor that stands out of it), the decor hung on it, the stone, the decor
+   * that stands; the ladders are in front of all.
+   */
+  get ownPictures(): { wall: HTMLCanvasElement; hung: HTMLCanvasElement; stone: HTMLCanvasElement; standing: HTMLCanvasElement } {
+    const level = this.world.level, paint = (stop: number, bare = false): HTMLCanvasElement => paintBackdrop(level, this.assets, stop, bare);
+    return (this.ownMaps ??= { wall: paint(PAINTED.hung, true), hung: paint(PAINTED.hung), stone: paint(PAINTED.stone), standing: paint(PAINTED.standing) });
+  }
   private depthsMap: HTMLCanvasElement | null = null;
   /** How far each pixel of the room's decor stands out of the wall (src/render/depth.ts), for the relief. */
   get depths(): HTMLCanvasElement { return (this.depthsMap ??= paintDepths(this.world.level, this.assets)); }

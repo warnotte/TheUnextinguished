@@ -51,8 +51,12 @@ describe('the stone in relief', () => {
     expect(standing[standing.length - 1].as).toBeGreaterThan(-2.4);              // still read as the standing decor
   });
 
-  it('raises a platform as a plank: its face, its top and its underside', () => {
-    expect(faces([AIR, AIR, AIR, AIR, PLATFORM, AIR, AIR, AIR, AIR], 3, 3)).toBe(PLANE_FACES + 3);
+  it('raises a platform as a ledge, not a slab: its face, its top, its underside and its back, short of the wall', () => {
+    expect(faces([AIR, AIR, AIR, AIR, PLATFORM, AIR, AIR, AIR, AIR], 3, 3)).toBe(PLANE_FACES + 4);
+    const data = blocks(new Grid(3, 3, Uint8Array.from([AIR, AIR, AIR, AIR, PLATFORM, AIR, AIR, AIR, AIR])));
+    const zs: number[] = [];
+    for (let i = PLANE_FACES * PER_FACE; i < data.length; i += FLOATS) zs.push(data[i + 2]);
+    expect(Math.min(...zs)).toBeGreaterThan(-56 + 20);     // the wall is at -56: the ledge stops well before it
   });
 
   it('raises the hills along the line the walkers follow, down to the stone under them', () => {

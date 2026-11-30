@@ -1,6 +1,6 @@
 // How far a piece of decor stands out of the wall, worked out from its shape alone.
 import { describe, expect, it } from 'vitest';
-import { heights } from '../../src/render/depth';
+import { heights, partsHeights } from '../../src/render/depth';
 
 // A shape from rows of text: '#' is the decor, '.' is clear.
 const shape = (rows: string[]): { mask: Uint8Array; w: number; h: number } => ({ mask: Uint8Array.from(rows.join(''), c => (c === '#' ? 1 : 0)), w: rows[0].length, h: rows.length });
@@ -27,6 +27,17 @@ describe('the depth of a piece of decor', () => {
     expect(row(8)).toBeCloseTo(20, 1);
     expect(row(17)).toBeCloseTo(20, 1);
     expect(row(2)).toBeLessThan(10);
+  });
+
+  it('made piece by piece, keeps in each piece only what is warm (wood, brass), not the cold wall painted behind', () => {
+    // 20 x 10: the left half a cold blue wall, the right half warm wood; one piece over all of it, one over a corner.
+    const w = 20, h = 10, rgba = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) rgba.set(x < 10 ? [40, 40, 90, 255] : [140, 80, 40, 255], (y * w + x) * 4);
+    const out = partsHeights(rgba, w, h, [{ at: [0, 0, 20, 10], profile: 'square', out: 10, warm: true }, { at: [14, 0, 6, 10], profile: 'round', out: 16, warm: true }]);
+    expect(out[5 * w + 3]).toBe(0);                         // the wall, flat
+    expect(out[5 * w + 12]).toBeGreaterThan(5);              // the wood, out
+    expect(out[5 * w + 17]).toBeGreaterThan(out[5 * w + 12]); // where two pieces meet, the one that stands out further
+    expect(Math.max(...out)).toBeLessThanOrEqual(16);
   });
 
   it('takes the small holes of a picture (the joints of the stone) for the decor, not for its edge', () => {

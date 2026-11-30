@@ -165,7 +165,7 @@ function paintRailing(b: CanvasRenderingContext2D, o: LevelObject): void {
 
 // A breach in the vault: the wall torn open on the night from the top of the level down, wide at the
 // roof and narrowing, its edge ragged, broken stone round it.
-function paintBreach(b: CanvasRenderingContext2D, o: LevelObject): void {
+function paintBreach(b: CanvasRenderingContext2D, o: LevelObject, bare = false): void {
   const w = Number(o.props.width ?? 160), h = Number(o.props.height ?? 96);
   const half = (y: number, grow: number) => {
     const k = y / h, ragged = (hash(Math.floor(y / 3), o.x) - 0.5) * 14 + (hash(Math.floor(y / 7), o.x + 1) - 0.5) * 10;
@@ -175,8 +175,9 @@ function paintBreach(b: CanvasRenderingContext2D, o: LevelObject): void {
     b.fillStyle = color;
     for (let y = 0; y < h + grow; y++) { const x = half(y, grow); if (x > 0) b.fillRect(Math.round(o.x - x), o.y + y, Math.round(x * 2), 1); }
   };
-  rows(7, '#1c1930'); rows(5, '#5a5080'); rows(3, '#3a3358'); rows(1, '#16132a');
+  if (!bare) { rows(7, '#1c1930'); rows(5, '#5a5080'); rows(3, '#3a3358'); rows(1, '#16132a'); }
   b.save(); b.globalCompositeOperation = 'destination-out'; rows(0, '#000'); b.restore();
+  if (bare) return;                       // bare: the opening alone, not its frame
   // Stones of the vault, broken, hanging at its edge.
   for (let i = 0; i < 9; i++) {
     const y = Math.floor(hash(i, o.x + 3) * h * 0.8), side = i % 2 ? 1 : -1, x = o.x + side * (half(y, 2) + 1);
@@ -195,7 +196,7 @@ function paintChainLantern(b: CanvasRenderingContext2D, o: LevelObject): void {
 
 // An opening on the night: the wall is cut away in the shape of an arch, row by row so that its
 // edge stays made of whole pixels, and framed in stone.
-function paintArch(b: CanvasRenderingContext2D, o: LevelObject): void {
+function paintArch(b: CanvasRenderingContext2D, o: LevelObject, bare = false): void {
   const w = Number(o.props.width ?? 80), h = Number(o.props.height ?? 88), rad = w / 2, top = o.y - h;
   const rows = (grow: number, color: string): void => {
     b.fillStyle = color;
@@ -204,16 +205,29 @@ function paintArch(b: CanvasRenderingContext2D, o: LevelObject): void {
       b.fillRect(Math.round(o.x - half), y, Math.round(half * 2), 1);
     }
   };
-  rows(6, '#221f36'); rows(5, '#7468a0'); rows(3, '#4a416e'); rows(1, '#1a1730');
+  if (!bare) { rows(6, '#221f36'); rows(5, '#7468a0'); rows(3, '#4a416e'); rows(1, '#1a1730'); }
   b.save(); b.globalCompositeOperation = 'destination-out'; rows(0, '#000'); b.restore();
+  if (bare) return;                       // bare: the opening alone, not its frame
   b.fillStyle = '#7468a0'; b.fillRect(o.x - rad - 8, o.y - 3, w + 16, 3);        // the sill
   b.fillStyle = '#2c2646'; b.fillRect(o.x - rad - 8, o.y, w + 16, 2);
+}
+
+/** One piece of decor drawn by code that hangs on the wall, alone, on `b` (the depth of the decor takes its shape so). `ground` is the tiles a ruined wall is built of. */
+export function paintWallDecor(b: CanvasRenderingContext2D, o: LevelObject, ground: CanvasImageSource): void {
+  const kind = KINDS[o.kind];
+  if (!kind || !('painter' in kind)) return;
+  if (kind.painter === 'arch') paintArch(b, o);
+  else if (kind.painter === 'breach') paintBreach(b, o);
+  else if (kind.painter === 'chain-lantern') paintChainLantern(b, o);
+  else if (kind.painter === 'railing') paintRailing(b, o);
+  else if (kind.painter === 'ruin-wall') paintRuinWall(b, o, ground);
 }
 
 /** The steps of the painting of a room, for whoever wants it stopped after one (the relief): what each painted is known by comparing them. */
 export const PAINTED = { hung: 1, ground: 2, corners: 3, stone: 4, standing: 5 } as const;
 
-export function paintBackdrop(level: Level, assets: Assets, stop = 0): HTMLCanvasElement {
+/** The room painted, back to front; `stop` stops it after one of its steps (PAINTED); `bare` leaves out the decor that stands out in relief. */
+export function paintBackdrop(level: Level, assets: Assets, stop = 0, bare = false): HTMLCanvasElement {
   const { grid } = level, W = level.width, H = level.height;
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
@@ -267,6 +281,12 @@ export function paintBackdrop(level: Level, assets: Assets, stop = 0): HTMLCanva
     for (const o of level.objects) {
       const kind = KINDS[o.kind];
       if (!kind || kind.role !== 'decor' || kind.plane !== plane) continue;
+      if (bare && 'relief' in kind && kind.relief) {
+        // Bare, the decor that stands out is left out; an opening still cuts the wall.
+        if ('painter' in kind && kind.painter === 'arch') paintArch(b, o, true);
+        else if ('painter' in kind && kind.painter === 'breach') paintBreach(b, o, true);
+        continue;
+      }
       if ('image' in kind) { const [sx, sy, sw, sh] = kind.src; b.drawImage(assets.image(kind.image), sx, sy, sw, sh, o.x - kind.anchor[0], o.y - kind.anchor[1], sw, sh); }
       else if ('painter' in kind) ({ arch: paintArch, breach: paintBreach, 'chain-lantern': paintChainLantern, outdoors: () => {}, masonry: () => {}, flock: () => {}, 'ruin-wall': (k: CanvasRenderingContext2D, p: LevelObject) => paintRuinWall(k, p, earth ?? tiles), railing: paintRailing, column: (k: CanvasRenderingContext2D, p: LevelObject) => paintColumn(k, p, earth ?? tiles), ledge: (k: CanvasRenderingContext2D, p: LevelObject) => paintLedge(k, p, earth ?? tiles, groundUnder) })[kind.painter](b, o);
     }

@@ -40,6 +40,10 @@ Rust program in `tools/music` (see its README).
 - A change is looked at in the game, not only in the tests: pictures taken in the browser as it
   plays. Anything short (a flash, a blow) is judged at speed, its brightness measured frame by
   frame: what looks strong on a still picture can be gone before the eye sees it.
+- The relief (`src/render/relief.ts`) is looked at from the game's own view, not only from a view
+  set by hand: what stands out from aside can be nothing from the front. Its handover to flat stays
+  exact (`tests/e2e/smoke.mjs` measures it). A fault seen in it is measured, and its cause found,
+  before it is mended: one cause often makes several faults.
 - The packs of pictures in `assets/` are data: their own demos and scripts are not run.
 
 ## Commits
