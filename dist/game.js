@@ -1719,7 +1719,7 @@
   }
 
   // src/version.ts
-  var VERSION = true ? "V40" : "DEV";
+  var VERSION = true ? "V41" : "DEV";
 
   // src/render/title.ts
   var FIRE = ["#fff3c4", "#ffc93c", "#ff8a2a", "#e0401c"];
@@ -3194,8 +3194,10 @@ void main() {
   var AS_STANDING = -2;
   var AS_LADDER = -3;
   var AS_WATER = -4;
+  var AS_OUT = -5;
+  var OUT = { shells: 10, apart: 2 };
   var THICK = { [AS_STANDING]: { slices: 7, apart: 2 }, [AS_STONE]: { slices: 7, apart: 3 } };
-  var PLANE_FACES = 1 + THICK[AS_STANDING].slices + 1 + THICK[AS_STONE].slices;
+  var PLANE_FACES = 1 + THICK[AS_STANDING].slices + 1 + THICK[AS_STONE].slices + OUT.shells;
   var VERTEX2 = `
 attribute vec3 a_pos; attribute vec2 a_at; attribute float a_shade; attribute vec2 a_fold;
 uniform mat4 u_vp;
@@ -3227,6 +3229,8 @@ varying vec3 v_pos;
 #define LAMPS 16
 uniform vec4 u_lamp[LAMPS];    // where each of the game's lamps is in the room (x, y, z) and how far it reaches
 uniform vec3 u_glow[LAMPS];    // its colour, as strong as it is
+uniform sampler2D u_depths;    // how far each pixel of the room's decor stands out of the wall (an eighth of a pixel a step)
+float outAt(vec2 p) { return texture2D(u_depths, (p + 0.5) / u_room).r * 255.0 / 8.0; }
 // How much light a face takes from the lamps, as it faces them: a lamp counts as much as it is near and faced.
 float faced(vec3 n) {
   float sum = 0.12;
@@ -3242,7 +3246,7 @@ float faced(vec3 n) {
 void main() {
   vec2 at = v_at;
   float shade = v_shade;
-  if (shade < -3.5) {
+  if (shade < -3.5 && shade > -4.5) {
     // The surface of the water, lying in the depth of the room: near the eye it mirrors the wall high above it,
     // near the wall the wall just above the water; shaken by ripples; tinted as the water is.
     float back = ${(FRONT - WALL).toFixed(1)} - v_depth;
@@ -3252,7 +3256,15 @@ void main() {
     return;
   }
   float plane = floor(texture2D(u_ladders, (floor(at) + 0.5) / u_room).r * 255.0 + 0.5);
-  if (shade < 0.0) { if (abs(plane + shade) > 0.5) discard; shade = 1.0 - 0.55 * (-v_shade - plane) / 0.4; }
+  float shadow = 0.0;            // how much the decor's shadow darkens this point of the wall
+  if (shade < -4.5) {
+    // A shell of the decor: it keeps what stands out of the wall this far, lit as its surface slopes there.
+    vec2 q = floor(at);
+    if (outAt(q) < (-shade - 5.0) * 100.0) discard;
+    vec3 slope = normalize(vec3(outAt(q - vec2(1.0, 0.0)) - outAt(q + vec2(1.0, 0.0)), outAt(q + vec2(0.0, 1.0)) - outAt(q - vec2(0.0, 1.0)), 1.6));
+    shade = mix(1.0, clamp(faced(slope) / faced(vec3(0.0, 0.0, 1.0)), 0.4, 1.7), min(1.0, u_deep * 1.25));
+  }
+  else if (shade < 0.0) { if (abs(plane + shade) > 0.5) discard; shade = 1.0 - 0.55 * (-v_shade - plane) / 0.4; }
   else if (shade > 1.5) {
     // Where the room is open, the wall is not: the sky far behind shows through.
     if (u_open > 0.5 && texture2D(u_holes, (floor(at) + 0.5) / u_room).a > 0.5) discard;
@@ -3268,6 +3280,29 @@ void main() {
       }
     }
     shade = 1.0;
+    // The decor's shadows on the wall. Every lamp that lights this point is asked: from the point towards the lamp, the
+    // light rises from the wall to the lamp; what stands out of the wall higher than the light there is in its way
+    // (the nearer, the darker). The point keeps the share of its light that reaches it; a little comes from all round.
+    if (u_deep > 0.0 && outAt(floor(v_at)) < 1.0) {
+      float got = 0.12, would = 0.12;
+      for (int i = 0; i < LAMPS; i++) {
+        float r = u_lamp[i].w;
+        if (r <= 0.0) continue;
+        vec3 d = u_lamp[i].xyz - v_pos;
+        float q = clamp(1.0 - dot(d, d) / (r * r), 0.0, 1.0), lit = dot(u_glow[i], vec3(0.33)) * q * q;
+        if (lit < 0.004) continue;
+        vec2 to = vec2(d.x, -d.y);
+        float far = length(to), seen = 1.0;
+        vec2 way = to / max(far, 0.001);
+        for (int k = 1; k <= 12; k++) {
+          float t = float(k) * 4.0;
+          if (t > far) break;
+          if (outAt(floor(v_at + way * t)) > 1.0 + t * max(d.z, 4.0) / far) { seen = t / 52.0; break; }
+        }
+        would += lit; got += lit * seen;
+      }
+      shadow = (1.0 - got / would) * 0.85 * min(1.0, u_deep * 1.25);
+    }
   }
   float l = length(v_fold);
   if (l > 0.0) at += (v_fold / l) * (l - abs(mod(v_depth, 2.0 * l) - l));
@@ -3290,6 +3325,7 @@ void main() {
     vec2 r = at / u_room;
     c = (r.x < 0.0 || r.y < 0.0 || r.x > 1.0 || r.y > 1.0) ? vec3(0.0) : texture2D(u_painted, r).rgb * u_ambient;
   } else c = texture2D(u_tex, uv).rgb;
+  c *= 1.0 - shadow;
   if (u_live < 1.0) c = mix(texture2D(u_whole, clamp(at / u_room, 0.0, 1.0)).rgb, c, u_live);
   vec3 sheen = vec3(0.0);
   // Where a floor meets the wall, the light gathers less: a face that goes into the depth darkens towards the wall.
@@ -3378,12 +3414,32 @@ void main() {
     for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) o[c * 4 + r] += a[k * 4 + r] * b[c * 4 + k];
     return o;
   }
-  function blocks(grid, water = 0) {
+  var NICHE = { glass: [56, 62, 86, 132], rim: 8 };
+  function blocks(grid, water = 0, windows = []) {
     const out = [];
     const face = (corners, at, shade, fold = [0, 0]) => {
       for (const i of [0, 1, 2, 0, 2, 3]) out.push(corners[i][0], corners[i][1], corners[i][2], at[i][0], at[i][1], shade, fold[0], fold[1]);
     };
     const W = grid.cols * TILE, H = grid.rows * TILE, F = TILE - 1;
+    const D = (FRONT - WALL) / 5, zf = WALL + D;
+    for (const w of windows) {
+      const ix0 = w.x + NICHE.glass[0], iy0 = w.y + NICHE.glass[1], ix1 = w.x + NICHE.glass[2], iy1 = w.y + NICHE.glass[3];
+      const ox0 = ix0 - NICHE.rim, oy0 = iy0 - NICHE.rim, ox1 = ix1 + NICHE.rim, oy1 = iy1 + NICHE.rim;
+      const front = (x0, y0, x1, y1) => face([[x0, -y1, zf], [x1, -y1, zf], [x1, -y0, zf], [x0, -y0, zf]], [[x0, y1], [x1, y1], [x1, y0], [x0, y0]], 1);
+      front(ox0, oy0, ox1, iy0);
+      front(ox0, iy1, ox1, oy1);
+      front(ox0, iy0, ix0, iy1);
+      front(ix1, iy0, ox1, iy1);
+      const side = (ax, ay, bx, by, fold) => face([[ax, -ay, zf], [bx, -by, zf], [bx, -by, WALL], [ax, -ay, WALL]], [[ax, ay], [bx, by], [bx, by], [ax, ay]], 1, fold);
+      side(ix0, iy0, ix0, iy1, [-D, 0]);
+      side(ix1, iy0, ix1, iy1, [D, 0]);
+      side(ix0, iy0, ix1, iy0, [0, -D]);
+      side(ix0, iy1, ix1, iy1, [0, D]);
+      side(ox0, oy0, ox0, oy1, [D, 0]);
+      side(ox1, oy0, ox1, oy1, [-D, 0]);
+      side(ox0, oy0, ox1, oy0, [0, D]);
+      side(ox0, oy1, ox1, oy1, [0, -D]);
+    }
     const sheet3 = (z, as) => face([[0, -H, z], [W, -H, z], [W, 0, z], [0, 0, z]], [[0, H], [W, H], [W, 0], [0, 0]], as);
     sheet3(WALL, AS_WALL);
     for (const [front, as] of [[STANDING + 6, AS_STANDING], [LADDER2, AS_LADDER], [FRONT, AS_STONE]]) {
@@ -3394,6 +3450,7 @@ void main() {
       }
       for (let i = 0; i < thick.slices; i++) sheet3(front - i * thick.apart, as - 0.4 * i / thick.slices);
     }
+    for (let j = 1; j <= OUT.shells; j++) sheet3(WALL + j * OUT.apart, AS_OUT - j * OUT.apart / 100);
     for (let r = 0; r < grid.rows; r++) for (let c = 0; c < grid.cols; c++) {
       const x0 = c * TILE, x1 = x0 + TILE, top = r * TILE, bottom = top + TILE;
       if (grid.platformAt(c, r)) {
@@ -3475,6 +3532,10 @@ void main() {
     // which way the view turns round a finishing blow                  // where the hero is on the screen, from -1 (left) to 1 (right), eased
     look = [0, 0];
     lookTo = [0, 0];
+    stayed = [];
+    // the lamps of the last picture, and for how many pictures each has stayed where it is
+    depthsTex = null;
+    // the room's depth map (how far its decor stands out of the wall)
     /** Where the room is drawn first when it is photographed as a model (made when first wanted). */
     post = null;
     constructor(host) {
@@ -3525,7 +3586,8 @@ void main() {
         lamp: gl.getUniformLocation(rp, "u_lamp[0]"),
         glow: gl.getUniformLocation(rp, "u_glow[0]"),
         eye: gl.getUniformLocation(rp, "u_eye"),
-        deep: gl.getUniformLocation(rp, "u_deep")
+        deep: gl.getUniformLocation(rp, "u_deep"),
+        depths: gl.getUniformLocation(rp, "u_depths")
       };
       this.paintedTex = gl.createTexture();
       this.flat = { p: fp, vp: gl.getUniformLocation(fp, "u_vp"), glass: gl.getUniformLocation(fp, "u_glass"), alpha: gl.getUniformLocation(fp, "u_alpha") };
@@ -3580,10 +3642,10 @@ void main() {
       }
     }
     /** The frame the game has just drawn in layers (the glass: what is left on its own canvas), set in depth. */
-    draw(grid, camX, camY, heroVx, heroX, glass2, elapsed, openings, planes, water, painted, closing = null, rain = false, feet = [], lamps = []) {
+    draw(grid, camX, camY, heroVx, heroX, glass2, elapsed, openings, planes, water, painted, closing = null, rain = false, feet = [], lamps = [], windows = [], depths = null) {
       const gl = this.gl, dt = Math.min(0.1, Math.max(0, elapsed));
       if (!this.stone || this.stone.grid !== grid) {
-        const data = blocks(grid, water), buf = gl.createBuffer();
+        const data = blocks(grid, water, windows), buf = gl.createBuffer();
         gl.bindBuffer(gl.ARRAY_BUFFER, buf);
         gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW);
         this.stone = { grid, buf, n: data.length / 8 };
@@ -3592,6 +3654,11 @@ void main() {
         gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, planes);
         for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+        this.depthsTex ??= gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, this.depthsTex);
+        if (depths) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, depths);
+        else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]));
+        for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
       }
       this.upload(this.tex.room, this.layers.room);
       this.upload(this.tex.bodies, this.layers.bodies);
@@ -3757,10 +3824,17 @@ void main() {
       gl.uniform1f(this.room.live, this.whole ? live : 1);
       gl.uniform3f(this.room.eye, eye[0], eye[1], eye[2]);
       gl.uniform1f(this.room.deep, 0.8 * e);
-      const near = [...lamps].sort((a, b) => Math.hypot(a.x - aim[0], -a.y - aim[1]) - Math.hypot(b.x - aim[0], -b.y - aim[1])).slice(0, 16);
+      const before = this.stayed;
+      this.stayed = lamps.map((l) => {
+        const was = before.find((p) => Math.hypot(p.x - l.x, p.y - l.y) < 8);
+        return { x: l.x, y: l.y, frames: was ? was.frames + 1 : 0 };
+      });
+      const still = new Map(lamps.map((l, i) => [l, this.stayed[i].frames >= 30]));
+      const hung = (l) => !!l.cool || l.radius >= 110 && !!still.get(l);
+      const near = [...lamps].sort((a, b) => hung(a) === hung(b) ? Math.hypot(a.x - aim[0], -a.y - aim[1]) - Math.hypot(b.x - aim[0], -b.y - aim[1]) : hung(a) ? -1 : 1).slice(0, 16);
       const where = new Float32Array(16 * 4), glow = new Float32Array(16 * 3);
       near.forEach((l, i) => {
-        where.set([l.x, -l.y, l.cool ? WALL + 30 : l.radius < 110 ? BODY + 8 : WALL + 16, l.radius * 1.25], i * 4);
+        where.set([l.x, -l.y, l.cool ? WALL + 30 : hung(l) ? WALL + 16 : BODY + 8, l.radius * 1.25], i * 4);
         glow.set([l.color[0] / 255 * l.strength, l.color[1] / 255 * l.strength, l.color[2] / 255 * l.strength], i * 3);
       });
       gl.uniform4fv(this.room.lamp, where);
@@ -3768,6 +3842,9 @@ void main() {
       gl.activeTexture(gl.TEXTURE3);
       gl.bindTexture(gl.TEXTURE_2D, this.paintedTex);
       gl.uniform1i(this.room.painted, 3);
+      gl.activeTexture(gl.TEXTURE6);
+      gl.bindTexture(gl.TEXTURE_2D, this.depthsTex);
+      gl.uniform1i(this.room.depths, 6);
       gl.uniform3f(this.room.ambient, painted.ambient[0] / 255, painted.ambient[1] / 255, painted.ambient[2] / 255);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, this.tex.room);
@@ -4000,7 +4077,7 @@ void main() {
     window: { role: "decor", plane: "wall", image: "back", src: [0, 0, 160, 192], anchor: [80, 192], lights: [{ dx: 0, dy: -96, radius: 86, strength: 0.7, flicker: 0, color: MOON, cool: true }, { dx: 0, dy: -112, radius: 28, strength: 0.9, flicker: 0, color: GLASS }], shaft: true },
     altar: { role: "decor", plane: "wall", image: "back", src: [320, 0, 128, 192], anchor: [64, 192], lights: [{ dx: 0, dy: -48, radius: 58, strength: 0.75, flicker: 0.5, color: CANDLE }], shaft: false },
     gargoyle: { role: "decor", plane: "wall", image: "back", src: [464, 0, 80, 192], anchor: [40, 192], lights: [], shaft: false },
-    pillar: { role: "decor", plane: "wall", image: "column", src: [0, 0, 114, 190], anchor: [57, 190], lights: [lantern(-19), lantern(36)], shaft: false },
+    pillar: { role: "decor", plane: "wall", image: "column", src: [0, 0, 114, 190], anchor: [57, 190], lights: [lantern(-19), lantern(36)], shaft: false, relief: { profile: "round", out: 20 } },
     balustrade: { role: "decor", plane: "wall", image: "tiles", src: [192, 92, 80, 52], anchor: [40, 52], lights: [{ dx: 31, dy: -46, radius: 38, strength: 0.6, flicker: 0.5, color: CANDLE }], shaft: false },
     torch: { role: "decor", plane: "back", sheet: "torch", lights: [{ dx: 0, dy: -26, radius: 150, strength: 1, flicker: 1, color: FIRE2 }] },
     // An opening in the wall, on the sky: its foot on (x, y), `width` and `height` in its properties. The moon comes in.
@@ -7662,6 +7739,61 @@ void main() {
     }
   };
 
+  // src/render/depth.ts
+  var DEPTH_UNIT = 8;
+  var ROUND_IN = 14;
+  var BEVEL = 4;
+  function heights(mask, w, h, profile, out) {
+    let m = mask.slice();
+    for (let pass = 0; pass < 2; pass++) {
+      const n = m.slice(), has = (x, y) => x >= 0 && y >= 0 && x < w && y < h && m[y * w + x] === 1;
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        if (m[y * w + x]) continue;
+        const near = (dx, dy) => has(x + dx, y + dy) || has(x + 2 * dx, y + 2 * dy) || has(x + 3 * dx, y + 3 * dy);
+        if (near(-1, 0) && near(1, 0) || near(0, -1) && near(0, 1)) n[y * w + x] = 1;
+      }
+      m = n;
+    }
+    const d = new Float32Array(w * h), at = (x, y) => x < 0 || y < 0 || x >= w || y >= h ? 0 : d[y * w + x];
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) d[y * w + x] = m[y * w + x] ? Math.min(1e6, at(x - 1, y) + 1, at(x, y - 1) + 1, at(x - 1, y - 1) + 1.4, at(x + 1, y - 1) + 1.4) : 0;
+    for (let y = h - 1; y >= 0; y--) for (let x = w - 1; x >= 0; x--) if (m[y * w + x]) d[y * w + x] = Math.min(d[y * w + x], at(x + 1, y) + 1, at(x, y + 1) + 1, at(x + 1, y + 1) + 1.4, at(x - 1, y + 1) + 1.4);
+    const rise = (inside) => {
+      if (profile === "square") return Math.min(inside, BEVEL) / BEVEL;
+      const u = Math.min(inside, ROUND_IN) / ROUND_IN;
+      return Math.sqrt(1 - (1 - u) * (1 - u));
+    };
+    return d.map((inside) => inside > 0 ? out * rise(inside) : 0);
+  }
+  var made = /* @__PURE__ */ new Map();
+  function depthPicture(image, key, src, profile, out) {
+    const name2 = `${key}:${src.join(",")}:${profile}:${out}`, kept = made.get(name2);
+    if (kept) return kept;
+    const [sx, sy, w, h] = src, canvas2 = Object.assign(document.createElement("canvas"), { width: w, height: h }), k = canvas2.getContext("2d", { willReadFrequently: true });
+    k.drawImage(image, sx, sy, w, h, 0, 0, w, h);
+    const im = k.getImageData(0, 0, w, h), mask = new Uint8Array(w * h);
+    for (let i = 0; i < w * h; i++) mask[i] = im.data[i * 4 + 3] > 40 ? 1 : 0;
+    const deep = heights(mask, w, h, profile, out);
+    for (let i = 0; i < w * h; i++) {
+      const v = Math.min(255, Math.round(deep[i] * DEPTH_UNIT));
+      im.data.set([v, v, v, deep[i] > 0 ? 255 : 0], i * 4);
+    }
+    k.putImageData(im, 0, 0);
+    made.set(name2, canvas2);
+    return canvas2;
+  }
+  function paintDepths(level, assets) {
+    const canvas2 = Object.assign(document.createElement("canvas"), { width: level.width, height: level.height }), k = canvas2.getContext("2d");
+    k.fillStyle = "#000";
+    k.fillRect(0, 0, level.width, level.height);
+    k.globalCompositeOperation = "lighten";
+    for (const o of level.objects) {
+      const kind = KINDS[o.kind];
+      if (!kind || !("image" in kind) || !("relief" in kind) || !kind.relief) continue;
+      k.drawImage(depthPicture(assets.image(kind.image), kind.image, kind.src, kind.relief.profile, kind.relief.out), o.x - kind.anchor[0], o.y - kind.anchor[1]);
+    }
+    return canvas2;
+  }
+
   // src/render/apart.ts
   var LIGHT = /* @__PURE__ */ new Set(["lighter", "screen"]);
   var DRAWS = /* @__PURE__ */ new Set(["fill", "stroke", "fillRect", "strokeRect", "clearRect", "drawImage", "fillText", "strokeText", "putImageData"]);
@@ -7693,7 +7825,7 @@ void main() {
     let lit = false, any = false;
     const saved = [];
     const both = [matter, light];
-    const made = /* @__PURE__ */ new Map();
+    const made2 = /* @__PURE__ */ new Map();
     const way = (key, value) => {
       const [m, l] = both, cuts = SHAPES.has(key);
       if (DRAWS.has(key)) return (...args) => {
@@ -7722,8 +7854,8 @@ void main() {
       get(_, key) {
         const value = matter[key];
         if (typeof value !== "function") return value;
-        let fn = made.get(key);
-        if (!fn) made.set(key, fn = way(key, value));
+        let fn = made2.get(key);
+        if (!fn) made2.set(key, fn = way(key, value));
         return fn;
       },
       set(_, key, value) {
@@ -7810,8 +7942,8 @@ void main() {
   var ridge = (u) => 26 * Math.sin(u * 0.011) + 15 * Math.sin(u * 0.029 + 1.7) + 7 * Math.sin(u * 0.067 + 0.4);
   var widened = /* @__PURE__ */ new WeakMap();
   function wideSky(moon) {
-    const made = widened.get(moon);
-    if (made) return made;
+    const made2 = widened.get(moon);
+    if (made2) return made2;
     const PW = moon.width, PH = moon.height, mid = Math.round((VIEW_W - PW) / 2);
     const c = Object.assign(document.createElement("canvas"), { width: VIEW_W, height: PH }), k = c.getContext("2d");
     k.imageSmoothingEnabled = true;
@@ -8329,9 +8461,21 @@ void main() {
         o[i] = plane;
         o[i + 3] = 255;
       }
+      for (const w of this.beams) {
+        const [gx0, gy0, gx1, gy1] = NICHE.glass, r = NICHE.rim;
+        for (let y = Math.max(0, w.y + gy0 - r); y < Math.min(H, w.y + gy1 + r); y++) for (let x = Math.max(0, w.x + gx0 - r); x < Math.min(W, w.x + gx1 + r); x++) {
+          const inside = x >= w.x + gx0 && x < w.x + gx1 && y >= w.y + gy0 && y < w.y + gy1, i = (y * W + x) * 4;
+          if (!inside && o[i] === 0) o[i] = 4;
+        }
+      }
       this.planesMap = Object.assign(document.createElement("canvas"), { width: W, height: H });
       this.planesMap.getContext("2d").putImageData(out, 0, 0);
       return this.planesMap;
+    }
+    depthsMap = null;
+    /** How far each pixel of the room's decor stands out of the wall (src/render/depth.ts), for the relief. */
+    get depths() {
+      return this.depthsMap ??= paintDepths(this.world.level, this.assets);
     }
     /** The room as it is painted, before any light, and the ambient light of the last frame: for what the relief sees past the screen. */
     get painted() {
@@ -10697,8 +10841,8 @@ html.touch #touch { display:block; }
   }
   var blacks = /* @__PURE__ */ new WeakMap();
   function black(pic) {
-    const made = blacks.get(pic);
-    if (made) return made;
+    const made2 = blacks.get(pic);
+    if (made2) return made2;
     const p = pic, c = Object.assign(document.createElement("canvas"), { width: p.width, height: p.height }), k = c.getContext("2d");
     k.drawImage(pic, 0, 0);
     k.globalCompositeOperation = "source-atop";
@@ -11577,7 +11721,7 @@ html.touch #touch { display:block; }
       st.draw(g, clock, paused && !options);
       if (options) drawOptions(g, clock, options, sound.musicOn);
       if (trial) text(g, "TEST  N WINS THE LEVEL", 16, VIEW_H - 20, "#ff8a2a");
-      if (st.layers && relief) relief.draw(w.grid, st.drawnAt[0], st.drawnAt[1], w.hero.vx, w.hero.x + w.hero.w / 2, g.canvas, elapsed, st.skyHoles, st.planes, w.level.settings.water, st.painted, st.closing, w.level.settings.rain || !!w.level.settings.snow, st.feetDark, st.lamps);
+      if (st.layers && relief) relief.draw(w.grid, st.drawnAt[0], st.drawnAt[1], w.hero.vx, w.hero.x + w.hero.w / 2, g.canvas, elapsed, st.skyHoles, st.planes, w.level.settings.water, st.painted, st.closing, w.level.settings.rain || !!w.level.settings.snow, st.feetDark, st.lamps, st.windows, st.depths);
     };
     const glaze = () => {
       if (relief) {

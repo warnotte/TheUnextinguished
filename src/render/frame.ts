@@ -3,7 +3,7 @@
 
 import { type Pose, poseAt, type Run } from '../replay';
 import { HERO_LIGHT, hidesHero, wearsBlood } from './sight';
-import { ladderMask } from './relief';
+import { ladderMask, NICHE } from './relief';
 import { normalMap } from './bumps';
 import { lightMode } from './lightgl';
 import { BARE, detail, FULL } from './detail';
@@ -22,6 +22,7 @@ import type { Assets } from './assets';
 import { ashFrom } from './ash';
 import { Blood, BLOOD_COLORS } from './blood';
 import { Grade } from './grade';
+import { paintDepths } from './depth';
 import { lightApart } from './apart';
 import { Lens } from './lens';
 import { Camera, VIEW_H, VIEW_W } from './camera';
@@ -129,10 +130,21 @@ export class Stage {
       if (plane === 3 && rails[i] + rails[i + 1] === 0) plane = 4;
       o[i] = plane; o[i + 3] = 255;
     }
+    // A window's stone surround stands out of the wall in relief: its picture is not left on the wall behind it.
+    for (const w of this.beams) {
+      const [gx0, gy0, gx1, gy1] = NICHE.glass, r = NICHE.rim;
+      for (let y = Math.max(0, w.y + gy0 - r); y < Math.min(H, w.y + gy1 + r); y++) for (let x = Math.max(0, w.x + gx0 - r); x < Math.min(W, w.x + gx1 + r); x++) {
+        const inside = x >= w.x + gx0 && x < w.x + gx1 && y >= w.y + gy0 && y < w.y + gy1, i = (y * W + x) * 4;
+        if (!inside && o[i] === 0) o[i] = 4;
+      }
+    }
     this.planesMap = Object.assign(document.createElement('canvas'), { width: W, height: H });
     this.planesMap.getContext('2d')!.putImageData(out, 0, 0);
     return this.planesMap;
   }
+  private depthsMap: HTMLCanvasElement | null = null;
+  /** How far each pixel of the room's decor stands out of the wall (src/render/depth.ts), for the relief. */
+  get depths(): HTMLCanvasElement { return (this.depthsMap ??= paintDepths(this.world.level, this.assets)); }
   /** The room as it is painted, before any light, and the ambient light of the last frame: for what the relief sees past the screen. */
   get painted(): { room: HTMLCanvasElement; ambient: readonly number[] } { return { room: this.backdrop, ambient: this.lights.ambientNow }; }
   /** The windows that throw a shaft of moonlight (their top-left corner). */

@@ -248,6 +248,14 @@ to flat takes a little over a second and ends without a jump. A ladder stands be
 paints off its rails and rungs (its shadow) is not left on the wall behind it, which is repainted there from the
 nearest wall.
 
+The decor has depth. A kind of decor may say how it stands out of the wall ("relief" in KINDS: its section, round or
+square, and how far in pixels); its depth picture is made from its shape (the further inside its outline, the further
+out) and painted into a depth map of the room (src/render/depth.ts), as its picture is painted into the backdrop. In
+relief, what stands out is laid in shells before the wall, lit as its surface slopes, and throws its shadow on the
+wall: every lamp is a lamp, the hero's, a foe's, a torch, the flash of a blow alike, each throws the decor's shadow
+from where it is, and the shadows add up. The nave's pillars are the first. A window is a niche: its stone surround
+stands out of the wall, its glass stays at the back.
+
 Two little films, played while the game waits or slows, its rules untouched (`src/render/cinema.ts`). Coming into a
 level (not coming back to it after a death, nor in the demo): the whole level lit, as a model seen from above and
 aside, photographed as one photographs a model (sharp in a band where the hero is, softer above and below it), the
@@ -309,7 +317,7 @@ The rules of the work on the code (what goes where, the tests, the commits) are 
 |---|---|
 | `src/sim/` | The world, stepped 120 times a second, with no drawing: grid, movement, combat, the pursuers. Each step returns events (effects, sounds). |
 | `src/level/` | `tiled.ts` reads a Tiled map; `kinds.ts` is the registry of everything a level can ask for, and of every picture, sheet and effect. |
-| `src/render/` | Camera, the fixed backdrop painted from the grid and the objects, the light (`lighting.ts`, `shading.ts`), blood (`blood.ts`, `lens.ts`), the hero kept in sight in it (`sight.ts`), the sky and the storm (`sky.ts`, `storm.ts`), the words over the picture (`hud.ts`, `title.ts`), the title's own picture (`overture.ts`, `flames.ts`), the screens of the old machines (`tube.ts`), the lighter picture of a machine that struggles (`detail.ts`), the light laid by the graphics card (`lightgl.ts`), the relief of the painted stone (`bumps.ts`), the game seen in depth (`relief.ts`), its light kept apart from its matter (`apart.ts`) and its little films (`cinema.ts`), the frame. |
+| `src/render/` | Camera, the fixed backdrop painted from the grid and the objects, the light (`lighting.ts`, `shading.ts`), blood (`blood.ts`, `lens.ts`), the hero kept in sight in it (`sight.ts`), the sky and the storm (`sky.ts`, `storm.ts`), the words over the picture (`hud.ts`, `title.ts`), the title's own picture (`overture.ts`, `flames.ts`), the screens of the old machines (`tube.ts`), the lighter picture of a machine that struggles (`detail.ts`), the light laid by the graphics card (`lightgl.ts`), the relief of the painted stone (`bumps.ts`), the game seen in depth (`relief.ts`), its light kept apart from its matter (`apart.ts`), the depth of its decor (`depth.ts`) and its little films (`cinema.ts`), the frame. |
 | `src/campaign.ts` | The run of the levels: the title, which level comes after a win, the end and its tally, the words on the way. |
 | `src/input.ts`, `src/touch.ts`, `src/audio.ts`, `src/loop.ts`, `src/main.ts` | Controls (keys and gamepad; the fingers on the glass, read as one more gamepad), sound, the main loop. |
 | `src/options.ts`, `src/pause.ts`, `src/hints.ts` | The options (and the jukebox among them), the menu of the pause, the hints for a beginner. |
